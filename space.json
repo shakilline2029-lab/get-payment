@@ -1,0 +1,9 @@
+{
+  "description": "A coin payment request web app called Get Payment where users submit a screenshot of earned coins, AI extracts the coin amount, calculates Taka at 1000 coins = 10 Taka, and sends a payment request to the admin on WhatsApp.",
+  "entry": "client/dist/index.html",
+  "managedCronJobs": [],
+  "name": "Get Payment",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "get-payment"
+}

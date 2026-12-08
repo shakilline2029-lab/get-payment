@@ -1,0 +1,2047 @@
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+} from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  AlertTriangle,
+  BadgeCheck,
+  CalendarDays,
+  Camera,
+  Check,
+  Clock3,
+  Coins,
+  Copy,
+  Delete,
+  Download,
+  Eye,
+  ImageUp,
+  KeyRound,
+  Loader2,
+  Lock,
+  MessageCircle,
+  Pencil,
+  RotateCcw,
+  Search,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  User,
+  Users,
+  Wallet,
+  X,
+} from "lucide-react";
+import { SafeAreaTopScrim, setFailureNoticeText } from "@hatch/space-sdk/client";
+import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
+import { api, type ApiResponse } from "./api";
+import type { Actions } from "../../server/src/actions";
+
+setFailureNoticeText(() => "কিছু একটা সমস্যা হয়েছে। আবার চেষ্টা করুন।");
+
+const FIELDS = actionFields<typeof Actions>();
+const ADMIN_WHATSAPP = "8801902078035";
+const PROFILE_KEY = "get-payment-profile";
+
+type Submission = ApiResponse<typeof api, "listSubmissions">["submissions"][number];
+type Stage = "entry" | "calculating" | "card" | "sent";
+
+interface Profile {
+  name: string;
+  tokenName: string;
+  /** bKash number — the only payout number shown in the UI. */
+  number: string;
+  whatsappNumber: string;
+  accountId: number | null;
+  accountToken: string;
+}
+
+interface PreparedImage {
+  dataBase64: string;
+  mimeType: string;
+  previewUrl: string;
+}
+
+function loadProfile(): Profile {
+  try {
+    const raw = localStorage.getItem(PROFILE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<Profile> & {
+        method?: string;
+      };
+      return {
+        name: typeof parsed.name === "string" ? parsed.name : "",
+        tokenName: typeof parsed.tokenName === "string" ? parsed.tokenName : "",
+        number: typeof parsed.number === "string" ? parsed.number : "",
+        whatsappNumber:
+          typeof parsed.whatsappNumber === "string" ? parsed.whatsappNumber : "",
+        accountId:
+          typeof parsed.accountId === "number" ? parsed.accountId : null,
+        accountToken:
+          typeof parsed.accountToken === "string" ? parsed.accountToken : "",
+      };
+    }
+  } catch {
+    // Fresh profile below.
+  }
+  return {
+    name: "",
+    tokenName: "",
+    number: "",
+    whatsappNumber: "",
+    accountId: null,
+    accountToken: "",
+  };
+}
+
+function normalizeNumber(raw: string): string {
+  let digits = raw.replace(/[^\d]/g, "");
+  if (digits.startsWith("880")) digits = digits.slice(2);
+  return digits;
+}
+
+function isBdMobile(raw: string): boolean {
+  return /^01[3-9]\d{8}$/.test(normalizeNumber(raw));
+}
+
+function isAccountComplete(p: Profile): boolean {
+  return (
+    p.name.trim() !== "" &&
+    p.tokenName.trim() !== "" &&
+    isBdMobile(p.number) &&
+    isBdMobile(p.whatsappNumber) &&
+    p.accountId !== null &&
+    p.accountToken !== ""
+  );
+}
+
+function fmtCoins(n: number): string {
+  return n.toLocaleString("en-US");
+}
+
+function fmtTaka(n: number): string {
+  return n.toLocaleString("en-US", {
+    minimumFractionDigits: Number.isInteger(n) ? 0 : 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function amountFor(coins: number): number {
+  return Math.round(((coins * 10) / 1000) * 100) / 100;
+}
+
+const BN_DIGITS = ["০", "১", "২", "৩", "৪", "৫", "৬", "৭", "৮", "৯"];
+function bnNum(value: string | number): string {
+  return String(value).replace(/\d/g, (d) => BN_DIGITS[Number(d)] ?? d);
+}
+
+const BN_MONTHS = [
+  "জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন",
+  "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর",
+];
+function bnDate(isoDate: string): string {
+  const [y = 0, m = 1, d = 1] = isoDate.split("-").map(Number);
+  const month = BN_MONTHS[m - 1] ?? "";
+  return `${bnNum(d)} ${month} ${bnNum(y)}`;
+}
+
+/** Seconds until 8 PM today in Dhaka, or null once 8 PM has passed. */
+function secondsToEightPmDhaka(): number | null {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Dhaka",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date());
+  const get = (type: string) =>
+    Number(parts.find((p) => p.type === type)?.value ?? "0");
+  const nowSecs = get("hour") * 3600 + get("minute") * 60 + get("second");
+  const target = 20 * 3600;
+  return nowSecs < target ? target - nowSecs : null;
+}
+
+async function prepareImage(file: File): Promise<PreparedImage> {
+  const bitmap = await createImageBitmap(file);
+  const maxWidth = 1080;
+  const scale = Math.min(1, maxWidth / bitmap.width);
+  const width = Math.round(bitmap.width * scale);
+  const height = Math.round(bitmap.height * scale);
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("canvas unavailable");
+  ctx.drawImage(bitmap, 0, 0, width, height);
+  bitmap.close();
+  const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+  const dataBase64 = dataUrl.split(",")[1] ?? "";
+  if (!dataBase64) throw new Error("encode failed");
+  return { dataBase64, mimeType: "image/jpeg", previewUrl: dataUrl };
+}
+
+function CountUp({
+  value,
+  duration = 1000,
+  delay = 0,
+  format,
+}: {
+  value: number;
+  duration?: number;
+  delay?: number;
+  format: (n: number) => string;
+}) {
+  const [shown, setShown] = useState(0);
+  useEffect(() => {
+    let raf = 0;
+    const start = performance.now() + delay;
+    const tick = (now: number) => {
+      const t = Math.min(1, Math.max(0, (now - start) / duration));
+      const eased = 1 - Math.pow(1 - t, 3);
+      setShown(value * eased);
+      if (t < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [value, duration, delay]);
+  return <span className="num">{format(shown)}</span>;
+}
+
+function AdminPanel({ onClose }: { onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const [copied, setCopied] = useState<string>("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [confirmClearPaid, setConfirmClearPaid] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [zoom, setZoom] = useState<Submission | null>(null);
+  const [downloadingId, setDownloadingId] = useState<number | null>(null);
+  const [downloadedId, setDownloadedId] = useState<number | null>(null);
+  const copyTimer = useRef<number | null>(null);
+  const [pin, setPin] = useState("");
+  const [unlockedPin, setUnlockedPin] = useState<string | null>(null);
+  const [pinError, setPinError] = useState("");
+  const [shakeKey, setShakeKey] = useState(0);
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<"all" | "pending" | "paid" | "today">(
+    "all",
+  );
+
+  const verifyPin = useMutation({
+    mutationFn: (candidate: string) => api.verifyAdminPin({ pin: candidate }),
+    onSuccess: (result, candidate) => {
+      if (result.ok) {
+        setPinError("");
+        setUnlockedPin(candidate);
+      } else {
+        setPin("");
+        setShakeKey((k) => k + 1);
+        setPinError(
+          result.code === "locked"
+            ? "অনেকবার ভুল পিন দেওয়া হয়েছে। ১৫ মিনিট পরে আবার চেষ্টা করুন।"
+            : "ভুল পিন। আবার চেষ্টা করুন।",
+        );
+      }
+    },
+    onError: () => {
+      setPin("");
+      setShakeKey((k) => k + 1);
+      setPinError("যাচাই করা যায়নি। আবার চেষ্টা করুন।");
+    },
+  });
+
+  function pressDigit(digit: string) {
+    if (verifyPin.isPending || unlockedPin !== null) return;
+    setPinError("");
+    const next = (pin + digit).slice(0, 6);
+    setPin(next);
+    if (next.length === 6) verifyPin.mutate(next);
+  }
+
+  function pressBackspace() {
+    if (verifyPin.isPending) return;
+    setPinError("");
+    setPin((p) => p.slice(0, -1));
+  }
+
+  // Desktop keyboard support on the lock screen.
+  useEffect(() => {
+    if (unlockedPin !== null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (/^\d$/.test(e.key)) pressDigit(e.key);
+      else if (e.key === "Backspace") pressBackspace();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  const list = useQuery({
+    queryKey: ["submissions", unlockedPin],
+    queryFn: () => api.listSubmissions({ pin: unlockedPin ?? "", limit: 500 }),
+    enabled: unlockedPin !== null,
+  });
+  const submissions = useMemo(() => list.data?.submissions ?? [], [list.data]);
+  const weekStart = list.data?.weekStart ?? "";
+  const weekEnd = list.data?.weekEnd ?? "";
+  const today = list.data?.today ?? "";
+
+  const attemptsQuery = useQuery({
+    queryKey: ["attempts", unlockedPin],
+    queryFn: () => api.listAttempts({ pin: unlockedPin ?? "", limit: 50 }),
+    enabled: unlockedPin !== null,
+  });
+  const flaggedAttempts = attemptsQuery.data?.attempts ?? [];
+
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: ["submissions"] });
+    void queryClient.invalidateQueries({ queryKey: ["attempts"] });
+  };
+
+  const setStatus = useMutation({
+    mutationFn: (args: { id: number; status: "pending" | "paid" }) =>
+      api.setSubmissionStatus({ pin: unlockedPin ?? "", ...args }),
+    onSuccess: refresh,
+  });
+  const remove = useMutation({
+    mutationFn: (id: number) =>
+      api.deleteSubmission({ pin: unlockedPin ?? "", id }),
+    onSuccess: () => {
+      setConfirmDeleteId(null);
+      refresh();
+    },
+  });
+  const clearPaid = useMutation({
+    mutationFn: () => api.deletePaidSubmissions({ pin: unlockedPin ?? "" }),
+    onSuccess: () => {
+      setConfirmClearPaid(false);
+      refresh();
+    },
+  });
+  const resetWeek = useMutation({
+    mutationFn: () => api.resetWeekData({ pin: unlockedPin ?? "" }),
+    onSuccess: () => {
+      setConfirmReset(false);
+      refresh();
+    },
+  });
+
+  const pending = submissions.filter((s) => s.status === "pending");
+  const paid = submissions.filter((s) => s.status === "paid");
+  const pendingTotal = pending.reduce((sum, s) => sum + s.amountTaka, 0);
+  const paidTotal = paid.reduce((sum, s) => sum + s.amountTaka, 0);
+  const totalCoins = submissions.reduce((sum, s) => sum + s.coins, 0);
+
+  const visible = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return submissions.filter((s) => {
+      if (filter === "pending" && s.status !== "pending") return false;
+      if (filter === "paid" && s.status !== "paid") return false;
+      if (filter === "today" && s.entryDate !== today) return false;
+      if (!q) return true;
+      return [s.userName, s.tokenName, s.payoutNumber, s.whatsappNumber]
+        .join(" ")
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [submissions, search, filter, today]);
+
+  const groups = useMemo(() => {
+    const map = new Map<string, Submission[]>();
+    for (const s of visible) {
+      const key = s.entryDate || "—";
+      const arr = map.get(key) ?? [];
+      arr.push(s);
+      map.set(key, arr);
+    }
+    return [...map.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+  }, [visible]);
+
+  async function copyText(key: string, text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+    setCopied(key);
+    if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+    copyTimer.current = window.setTimeout(() => setCopied(""), 2200);
+  }
+
+  /**
+   * One click downloads the user's screenshot as a file named after
+   * their token (or name) and the entry date. Fetches the stored
+   * image first so the browser saves it instead of just opening it;
+   * if that fails, the image opens in a new tab as a fallback.
+   */
+  async function downloadScreenshot(s: Submission) {
+    if (!s.screenshotUrl || downloadingId === s.id) return;
+    setDownloadingId(s.id);
+    try {
+      const res = await fetch(s.screenshotUrl);
+      if (!res.ok) throw new Error("download failed");
+      const blob = await res.blob();
+      const ext = blob.type.includes("png") ? "png" : "jpg";
+      const who =
+        (s.tokenName || s.userName)
+          .replace(/[^\p{L}\p{N}]+/gu, "-")
+          .replace(/^-+|-+$/g, "") || "user";
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `screenshot-${who}-${s.entryDate || s.id}.${ext}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+      setDownloadedId(s.id);
+      window.setTimeout(() => setDownloadedId(null), 2600);
+    } catch {
+      window.open(s.screenshotUrl, "_blank", "noreferrer");
+    } finally {
+      setDownloadingId(null);
+    }
+  }
+
+  /**
+   * Sheet-ready rows for the permanent daily record, in the owner's
+   * column order: date, name, token name, bKash number, coins, then
+   * amount, WhatsApp, screenshot link and status. Paste straight into
+   * the Google Sheet — the screenshot link opens the image.
+   */
+  function copyForSheet(key: string, rows: Submission[]) {
+    const header = [
+      "তারিখ",
+      "নাম",
+      "টোকেন নেম",
+      "বিকাশ নম্বর",
+      "প্রাপ্য কয়েন",
+      "প্রাপ্য অ্যামাউন্ট (টাকা)",
+      "হোয়াটসঅ্যাপ নম্বর",
+      "স্ক্রিনশট লিংক",
+      "অবস্থা",
+    ].join("\t");
+    const sorted = [...rows].sort(
+      (a, b) => a.entryDate.localeCompare(b.entryDate) || a.id - b.id,
+    );
+    const lines = sorted.map((s) =>
+      [
+        s.entryDate,
+        s.userName,
+        s.tokenName,
+        s.payoutNumber,
+        s.coins,
+        s.amountTaka,
+        s.whatsappNumber,
+        s.screenshotUrl ?? "",
+        s.status === "paid" ? "Paid" : "Pending",
+      ].join("\t"),
+    );
+    void copyText(key, [header, ...lines].join("\n"));
+  }
+
+  if (unlockedPin === null) {
+    return (
+      <div className="bg-scene bg-grid fixed inset-0 z-50 overflow-y-auto">
+        <div className="relative mx-auto flex min-h-full w-full max-w-md flex-col justify-center px-4 pb-16 pt-safe">
+          <div key={shakeKey} className={`panel enter-in p-6 ${shakeKey ? "shake" : ""}`}>
+            <div className="flex items-start justify-between">
+              <span className="flex h-16 w-16 items-center justify-center rounded-full bg-[var(--accent)]/15 shadow-[0_0_36px_rgba(0,224,184,0.35)]">
+                <Lock className="h-8 w-8 text-[var(--accent)]" />
+              </span>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="বন্ধ করুন"
+                className="flex h-11 w-11 items-center justify-center rounded-full border border-[var(--border)]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <h2 className="mt-4 text-2xl font-bold">অ্যাডমিন লক</h2>
+            <p className="mt-1 text-sm text-[var(--dim)]">
+              ৬ ডিজিটের পিন দিন, লক খুলে যাবে।
+            </p>
+
+            <div
+              className="mt-6 flex items-center justify-center gap-3"
+              aria-label={`পিনের ${bnNum(pin.length)}টি ডিজিট দেওয়া হয়েছে`}
+            >
+              {[0, 1, 2, 3, 4, 5].map((i) => (
+                <span
+                  key={i}
+                  className={`h-4 w-4 rounded-full border-2 transition-all duration-150 ${
+                    i < pin.length
+                      ? "scale-110 border-[var(--accent)] bg-[var(--accent)] shadow-[0_0_14px_rgba(0,224,184,0.8)]"
+                      : "border-[var(--border)] bg-transparent"
+                  }`}
+                />
+              ))}
+            </div>
+
+            {pinError && (
+              <p className="mt-4 rounded-xl border border-[var(--danger)]/50 bg-[var(--danger)]/10 px-4 py-3 text-center font-semibold text-rose-200">
+                {pinError}
+              </p>
+            )}
+            {verifyPin.isPending && (
+              <p className="mt-4 flex items-center justify-center gap-2 font-semibold text-[var(--dim)]">
+                <Loader2 className="h-5 w-5 animate-spin" /> লক খুলছে…
+              </p>
+            )}
+
+            <div className="mx-auto mt-6 grid max-w-[280px] grid-cols-3 gap-3">
+              {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => pressDigit(d)}
+                  aria-label={`ডিজিট ${d}`}
+                  className="num flex h-16 items-center justify-center rounded-full border border-[var(--border)] bg-black/25 text-2xl font-bold transition active:scale-95 active:border-[var(--accent)] active:bg-[var(--accent)]/20"
+                >
+                  {d}
+                </button>
+              ))}
+              <span aria-hidden="true" />
+              <button
+                type="button"
+                onClick={() => pressDigit("0")}
+                aria-label="ডিজিট 0"
+                className="num flex h-16 items-center justify-center rounded-full border border-[var(--border)] bg-black/25 text-2xl font-bold transition active:scale-95 active:border-[var(--accent)] active:bg-[var(--accent)]/20"
+              >
+                0
+              </button>
+              <button
+                type="button"
+                onClick={pressBackspace}
+                aria-label="শেষ ডিজিট মুছুন"
+                className="flex h-16 items-center justify-center rounded-full border border-[var(--border)] bg-black/25 transition active:scale-95"
+              >
+                <Delete className="h-6 w-6" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const filterChips: { key: typeof filter; label: string; count: number }[] = [
+    { key: "all", label: "সব", count: submissions.length },
+    { key: "today", label: "আজ", count: submissions.filter((s) => s.entryDate === today).length },
+    { key: "pending", label: "পেমেন্ট বাকি", count: pending.length },
+    { key: "paid", label: "পেইড", count: paid.length },
+  ];
+
+  return (
+    <div className="bg-scene bg-grid fixed inset-0 z-50 overflow-y-auto">
+      <div className="relative mx-auto w-full max-w-5xl px-4 pb-16 pt-safe">
+        <div className="flex items-center justify-between gap-3 py-5">
+          <div>
+            <h2 className="flex items-center gap-2 text-2xl font-bold">
+              <ShieldCheck className="h-7 w-7 text-[var(--accent)]" />
+              অ্যাডমিন প্যানেল
+            </h2>
+            <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-sm text-[var(--dim)]">
+              <CalendarDays className="h-4 w-4" />
+              {weekStart && weekEnd
+                ? `এই সপ্তাহ: ${bnDate(weekStart)} — ${bnDate(weekEnd)}`
+                : "এই সপ্তাহের সাবমিশন"}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="বন্ধ করুন"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)]"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="panel p-4">
+            <p className="flex items-center gap-1.5 text-xs font-bold text-[var(--dim)]">
+              <Users className="h-4 w-4 text-[var(--cyan)]" /> এই সপ্তাহে জমা
+            </p>
+            <p className="num mt-1 text-2xl font-bold">{submissions.length}টি</p>
+            <p className="num text-xs text-[var(--dim)]">
+              মোট {fmtCoins(totalCoins)} কয়েন
+            </p>
+          </div>
+          <div className="panel p-4">
+            <p className="flex items-center gap-1.5 text-xs font-bold text-[var(--dim)]">
+              <Clock3 className="h-4 w-4 text-[var(--gold)]" /> পেমেন্ট বাকি
+            </p>
+            <p className="num mt-1 text-2xl font-bold">{pending.length}টি</p>
+            <p className="num accent-text text-xs font-bold">
+              মোট দিতে হবে ৳{fmtTaka(pendingTotal)}
+            </p>
+          </div>
+          <div className="panel p-4">
+            <p className="flex items-center gap-1.5 text-xs font-bold text-[var(--dim)]">
+              <BadgeCheck className="h-4 w-4 text-[var(--wa)]" /> পেমেন্ট সম্পন্ন
+            </p>
+            <p className="num mt-1 text-2xl font-bold">{paid.length}টি</p>
+            <p className="num text-xs text-[var(--dim)]">
+              মোট দেওয়া ৳{fmtTaka(paidTotal)}
+            </p>
+          </div>
+          <div className="panel p-4">
+            <p className="flex items-center gap-1.5 text-xs font-bold text-[var(--dim)]">
+              <RotateCcw className="h-4 w-4 text-[var(--accent-2)]" /> সাপ্তাহিক রিসেট
+            </p>
+            <p className="mt-1 text-base font-bold leading-snug">
+              শনিবার নতুন সপ্তাহ
+            </p>
+            <p className="text-xs text-[var(--dim)]">
+              আগের সপ্তাহের সব ডাটা মুছে যাবে
+            </p>
+          </div>
+        </div>
+
+        <div className="panel mt-4 p-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => copyForSheet("sheet-all", submissions)}
+              disabled={submissions.length === 0}
+              className="flex items-center gap-2 rounded-full bg-[var(--accent)] px-4 py-2.5 text-sm font-bold text-[var(--on-accent)] disabled:opacity-40"
+            >
+              {copied === "sheet-all" ? (
+                <Check className="h-4 w-4" />
+              ) : (
+                <Copy className="h-4 w-4" />
+              )}
+              {copied === "sheet-all"
+                ? "কপি হয়েছে — শিটে পেস্ট করুন"
+                : "পুরো সপ্তাহ শিটের জন্য কপি করুন"}
+            </button>
+            {paid.length > 0 &&
+              (confirmClearPaid ? (
+                <button
+                  type="button"
+                  onClick={() => clearPaid.mutate()}
+                  disabled={clearPaid.isPending}
+                  className="flex items-center gap-2 rounded-full bg-[var(--danger)] px-4 py-2.5 text-sm font-bold text-white"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  নিশ্চিত? {paid.length}টি ডিলিট হবে
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearPaid(true)}
+                  className="flex items-center gap-2 rounded-full border border-[var(--border)] px-4 py-2.5 text-sm font-semibold"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  পেইডগুলো ডিলিট করুন
+                </button>
+              ))}
+            {submissions.length > 0 &&
+              (confirmReset ? (
+                <button
+                  type="button"
+                  onClick={() => resetWeek.mutate()}
+                  disabled={resetWeek.isPending}
+                  className="flex items-center gap-2 rounded-full bg-[var(--danger)] px-4 py-2.5 text-sm font-bold text-white"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  নিশ্চিত? সব ডাটা মুছে যাবে
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(true)}
+                  className="flex items-center gap-2 rounded-full border border-[var(--danger)]/50 px-4 py-2.5 text-sm font-semibold text-rose-200"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  এখনই রিসেট করুন
+                </button>
+              ))}
+          </div>
+          <p className="mt-2.5 text-xs leading-relaxed text-[var(--dim)]">
+            প্রতিদিনের ডাটা গুগল শিটে রাখতে প্রতিটি দিনের পাশের “শিটে নিন”
+            বাটনে কপি করে শিটে পেস্ট করুন। কলাম হবে: তারিখ · নাম · টোকেন নেম ·
+            বিকাশ নম্বর · প্রাপ্য কয়েন · প্রাপ্য অ্যামাউন্ট · হোয়াটসঅ্যাপ নম্বর ·
+            স্ক্রিনশট লিংক। স্ক্রিনশট লিংকে ক্লিক করলেই ছবিটা খুলবে। প্যানেলে
+            শুধু এই সপ্তাহের ডাটা থাকে — শনিবার নতুন সপ্তাহ শুরু হলে আগের
+            সপ্তাহের সব ডাটা নিজে থেকে মুছে যাবে।
+          </p>
+        </div>
+
+        {/* Reserved Gemini API setup place — not needed for now. */}
+        <div className="panel mt-4 flex flex-wrap items-center gap-3 p-4">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--accent-2)]/20">
+            <Sparkles className="h-5 w-5 text-[#b7a6ff]" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="font-bold">Gemini API সেটআপ</p>
+            <p className="text-sm text-[var(--dim)]">
+              এই জায়গাটা ভবিষ্যতের জন্য রাখা আছে। আপাতত দরকার নেই — এখন
+              কয়েন ম্যানুয়ালি লেখা হয়, স্ক্রিনশট প্রমাণ হিসেবে সেভ থাকে।
+            </p>
+          </div>
+          <span className="rounded-full border border-[var(--border)] px-3 py-1.5 text-xs font-bold text-[var(--dim)]">
+            পরে সেটআপ হবে
+          </span>
+        </div>
+
+        <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
+          <label className="relative flex-1">
+            <span className="sr-only">নাম, টোকেন নেম বা নম্বর দিয়ে খুঁজুন</span>
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-[var(--dim)]" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="নাম, টোকেন নেম বা নম্বর দিয়ে খুঁজুন"
+              aria-label="নাম, টোকেন নেম বা নম্বর দিয়ে খুঁজুন"
+              className="field pl-11"
+            />
+          </label>
+          <div className="flex flex-wrap gap-2">
+            {filterChips.map((chip) => (
+              <button
+                key={chip.key}
+                type="button"
+                onClick={() => setFilter(chip.key)}
+                aria-pressed={filter === chip.key}
+                className={`num rounded-full px-3.5 py-2 text-sm font-bold transition ${
+                  filter === chip.key
+                    ? "bg-[var(--accent)] text-[var(--on-accent)]"
+                    : "border border-[var(--border)] bg-[var(--surface)] text-[var(--dim)]"
+                }`}
+              >
+                {chip.label} ({chip.count})
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {flaggedAttempts.length > 0 && (
+          <section aria-label="সন্দেহজনক চেষ্টা" className="mt-6">
+            <h3 className="flex items-center gap-2 text-base font-bold text-rose-300">
+              <AlertTriangle className="h-5 w-5" />
+              সন্দেহজনক চেষ্টা ({flaggedAttempts.length})
+            </h3>
+            <ul className="mt-2 space-y-2">
+              {flaggedAttempts.slice(0, 15).map((a) => (
+                <li
+                  key={a.id}
+                  className="rounded-xl border border-[var(--danger)]/40 bg-[var(--danger)]/10 px-3.5 py-2.5 text-sm"
+                >
+                  <span className="font-bold text-rose-200">
+                    {a.result === "duplicate"
+                      ? "ডুপ্লিকেট জমা"
+                      : a.result === "old_screenshot"
+                        ? "পুরনো স্ক্রিনশট"
+                        : a.result === "suspicious"
+                          ? "এডিট করা মনে হচ্ছে"
+                          : a.result === "verification_failed"
+                            ? "যাচাই ব্যর্থ"
+                            : a.result === "too_many_attempts"
+                              ? "অনেকবার ভুল চেষ্টা"
+                              : a.result === "ok_flagged"
+                                ? "একই কয়েন সংখ্যা অন্য ইউজারেরও"
+                                : a.result}
+                  </span>
+                  <span className="num text-[var(--dim)]">
+                    {a.tokenName ? ` · টোকেন: ${a.tokenName}` : ""}
+                    {a.payoutNumber ? ` · ${a.payoutNumber}` : ""}
+                    {a.coins ? ` · ${fmtCoins(a.coins)} কয়েন` : ""}
+                    {a.entryDate ? ` · ${a.entryDate}` : ""}
+                    {` · ${new Date(a.createdAt).toLocaleString("en-GB", {
+                      timeZone: "Asia/Dhaka",
+                    })}`}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {list.isPending ? (
+          <p className="flex items-center gap-2 py-14 text-[var(--dim)]">
+            <Loader2 className="h-5 w-5 animate-spin" /> লোড হচ্ছে…
+          </p>
+        ) : list.isError ? (
+          <p className="py-14 text-center font-semibold text-rose-200">
+            তালিকা লোড করা যায়নি। প্যানেল বন্ধ করে আবার খুলুন।
+          </p>
+        ) : submissions.length === 0 ? (
+          <div className="panel mt-8 p-10 text-center">
+            <Camera className="mx-auto h-10 w-10 text-[var(--dim)]" />
+            <p className="mt-3 text-lg font-bold">এই সপ্তাহে এখনো কেউ জমা দেয়নি</p>
+            <p className="mt-1 text-sm text-[var(--dim)]">
+              কেউ কয়েন ও স্ক্রিনশট জমা দিলেই এখানে তারিখ অনুযায়ী সাজানো দেখা যাবে।
+            </p>
+          </div>
+        ) : visible.length === 0 ? (
+          <p className="py-14 text-center text-[var(--dim)]">
+            এই খোঁজে কিছু পাওয়া যায়নি।
+          </p>
+        ) : (
+          groups.map(([date, rows]) => {
+            const dayCoins = rows.reduce((sum, s) => sum + s.coins, 0);
+            const dayAmount = rows.reduce((sum, s) => sum + s.amountTaka, 0);
+            const dayRows = submissions.filter((s) => s.entryDate === date);
+            return (
+              <section key={date} className="mt-8">
+                <div className="mb-3 flex flex-wrap items-center gap-2">
+                  <h3 className="text-lg font-bold">
+                    {date === "—" ? "তারিখ নেই" : bnDate(date)}
+                    {date === today && (
+                      <span className="ml-2 rounded-full bg-[var(--accent)] px-2.5 py-0.5 align-middle text-xs font-bold text-[var(--on-accent)]">
+                        আজ
+                      </span>
+                    )}
+                  </h3>
+                  <span className="num text-sm text-[var(--dim)]">
+                    {rows.length}টি · {fmtCoins(dayCoins)} কয়েন · ৳
+                    {fmtTaka(dayAmount)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => copyForSheet(`sheet-${date}`, dayRows)}
+                    aria-label={`${date === "—" ? "তারিখ ছাড়া" : bnDate(date)}-এর ডাটা শিটের জন্য কপি করুন`}
+                    className="ml-auto flex items-center gap-1.5 rounded-full border border-[var(--accent)]/60 bg-[var(--accent)]/10 px-3.5 py-2 text-sm font-bold text-[var(--accent)]"
+                  >
+                    {copied === `sheet-${date}` ? (
+                      <Check className="h-4 w-4" />
+                    ) : (
+                      <Copy className="h-4 w-4" />
+                    )}
+                    {copied === `sheet-${date}` ? "কপি হয়েছে" : "শিটে নিন"}
+                  </button>
+                </div>
+                <div className="grid gap-3 xl:grid-cols-2">
+                  {rows.map((s) => {
+                    const tokenCopied = copied === `token-${s.id}`;
+                    const numberCopied = copied === `num-${s.id}`;
+                    const downloading = downloadingId === s.id;
+                    const downloaded = downloadedId === s.id;
+                    return (
+                    <article
+                      key={s.id}
+                      className={`panel p-4 sm:p-5 ${s.status === "paid" ? "opacity-70" : ""}`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span
+                            aria-hidden="true"
+                            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[var(--accent-2)] to-[var(--cyan)] text-xl font-bold text-white shadow-[0_10px_24px_rgba(124,92,255,0.4)]"
+                          >
+                            {(s.userName.trim()[0] ?? "?").toUpperCase()}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate text-lg font-bold leading-tight">
+                              {s.userName}
+                            </p>
+                            <span
+                              className={`mt-1 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                                s.status === "paid"
+                                  ? "bg-[var(--wa)]/20 text-emerald-300"
+                                  : "bg-[var(--gold)]/20 text-amber-200"
+                              }`}
+                            >
+                              {s.status === "paid" ? (
+                                <BadgeCheck className="h-3.5 w-3.5" />
+                              ) : (
+                                <Clock3 className="h-3.5 w-3.5" />
+                              )}
+                              {s.status === "paid" ? "পেমেন্ট সম্পন্ন" : "পেমেন্ট বাকি"}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <p className="num accent-text text-2xl font-bold leading-tight">
+                            ৳{fmtTaka(s.amountTaka)}
+                          </p>
+                          <p className="num flex items-center justify-end gap-1 text-sm text-[var(--dim)]">
+                            <Coins className="h-4 w-4 text-[var(--gold)]" />
+                            {fmtCoins(s.coins)} কয়েন
+                          </p>
+                        </div>
+                      </div>
+
+                      {s.flag && (
+                        <p className="mt-3 flex items-center gap-1.5 rounded-xl bg-[var(--danger)]/12 px-3 py-2 text-sm font-bold text-rose-200">
+                          <AlertTriangle className="h-4 w-4 shrink-0" />
+                          আজ একই কয়েন সংখ্যা অন্য ইউজারও জমা দিয়েছে —
+                          স্ক্রিনশট মিলিয়ে পেমেন্ট করুন
+                        </p>
+                      )}
+
+                      {/* One click each: token copies, bKash copies,
+                          screenshot downloads. */}
+                      <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
+                        <button
+                          type="button"
+                          disabled={!s.tokenName}
+                          onClick={() =>
+                            void copyText(`token-${s.id}`, s.tokenName)
+                          }
+                          aria-label={
+                            s.tokenName
+                              ? `${s.userName}-এর টোকেন নেম ${s.tokenName} কপি করুন`
+                              : `${s.userName}-এর টোকেন নেম নেই`
+                          }
+                          className={`flex w-full items-center gap-3 rounded-2xl border p-3 text-left transition active:scale-[0.98] disabled:opacity-50 ${
+                            tokenCopied
+                              ? "border-[var(--wa)] bg-[var(--wa)]/15 shadow-[0_0_22px_rgba(34,197,94,0.3)]"
+                              : "border-[var(--accent-2)]/45 bg-[var(--accent-2)]/10 hover:border-[var(--accent-2)]"
+                          }`}
+                        >
+                          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-2)]/25">
+                            <KeyRound className="h-5 w-5 text-[#c4b5fd]" />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-xs font-bold text-[var(--dim)]">
+                              টোকেন নেম · ক্লিক করলেই কপি
+                            </span>
+                            <span
+                              className="block truncate text-base font-bold"
+                              title={s.tokenName}
+                            >
+                              {s.tokenName || "—"}
+                            </span>
+                          </span>
+                          <span
+                            className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-bold ${
+                              tokenCopied
+                                ? "bg-[var(--wa)] text-white"
+                                : "bg-white/10 text-[var(--text)]"
+                            }`}
+                          >
+                            {tokenCopied ? (
+                              <Check className="h-3.5 w-3.5" />
+                            ) : (
+                              <Copy className="h-3.5 w-3.5" />
+                            )}
+                            {tokenCopied ? "কপি হয়েছে" : "কপি"}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void copyText(`num-${s.id}`, s.payoutNumber)
+                          }
+                          aria-label={`${s.userName}-এর বিকাশ নম্বর ${s.payoutNumber} কপি করুন`}
+                          className={`flex w-full items-center gap-3 rounded-2xl border p-3 text-left transition active:scale-[0.98] ${
+                            numberCopied
+                              ? "border-[var(--wa)] bg-[var(--wa)]/15 shadow-[0_0_22px_rgba(34,197,94,0.3)]"
+                              : "border-pink-400/45 bg-pink-500/10 hover:border-pink-300"
+                          }`}
+                        >
+                          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-pink-500/25">
+                            <Wallet className="h-5 w-5 text-pink-200" />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-xs font-bold text-[var(--dim)]">
+                              বিকাশ নম্বর · ক্লিক করলেই কপি
+                            </span>
+                            <span className="num block truncate text-base font-bold tracking-wide">
+                              {s.payoutNumber}
+                            </span>
+                          </span>
+                          <span
+                            className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-bold ${
+                              numberCopied
+                                ? "bg-[var(--wa)] text-white"
+                                : "bg-white/10 text-[var(--text)]"
+                            }`}
+                          >
+                            {numberCopied ? (
+                              <Check className="h-3.5 w-3.5" />
+                            ) : (
+                              <Copy className="h-3.5 w-3.5" />
+                            )}
+                            {numberCopied ? "কপি হয়েছে" : "কপি"}
+                          </span>
+                        </button>
+
+                        {s.screenshotUrl ? (
+                          <button
+                            type="button"
+                            onClick={() => void downloadScreenshot(s)}
+                            disabled={downloading}
+                            aria-label={`${s.userName}-এর স্ক্রিনশট ডাউনলোড করুন`}
+                            className={`flex w-full items-center gap-3 rounded-2xl border p-3 text-left transition active:scale-[0.98] sm:col-span-2 ${
+                              downloaded
+                                ? "border-[var(--wa)] bg-[var(--wa)]/15 shadow-[0_0_22px_rgba(34,197,94,0.3)]"
+                                : "border-[var(--cyan)]/45 bg-[var(--cyan)]/10 hover:border-[var(--cyan)]"
+                            }`}
+                          >
+                            <img
+                              src={s.screenshotUrl}
+                              alt=""
+                              className="h-14 w-10 shrink-0 rounded-lg border border-white/20 object-cover object-top"
+                            />
+                            <span className="min-w-0 flex-1">
+                              <span className="block text-xs font-bold text-[var(--dim)]">
+                                স্ক্রিনশট · ক্লিক করলেই ডাউনলোড
+                              </span>
+                              <span className="block truncate text-base font-bold">
+                                {downloading
+                                  ? "ডাউনলোড হচ্ছে…"
+                                  : downloaded
+                                    ? "ডাউনলোড হয়েছে"
+                                    : "স্ক্রিনশট ডাউনলোড করুন"}
+                              </span>
+                            </span>
+                            <span
+                              className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-bold ${
+                                downloaded
+                                  ? "bg-[var(--wa)] text-white"
+                                  : "bg-[var(--cyan)] text-[#04222b]"
+                              }`}
+                            >
+                              {downloading ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : downloaded ? (
+                                <Check className="h-3.5 w-3.5" />
+                              ) : (
+                                <Download className="h-3.5 w-3.5" />
+                              )}
+                              {downloaded ? "হয়েছে" : "ডাউনলোড"}
+                            </span>
+                          </button>
+                        ) : (
+                          <div className="flex w-full items-center gap-3 rounded-2xl border border-[var(--border)] p-3 opacity-60 sm:col-span-2">
+                            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/5">
+                              <Camera className="h-5 w-5 text-[var(--dim)]" />
+                            </span>
+                            <span className="text-sm font-bold text-[var(--dim)]">
+                              স্ক্রিনশট নেই
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="num mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--dim)]">
+                        {s.whatsappNumber && (
+                          <span className="flex items-center gap-1.5">
+                            <MessageCircle className="h-4 w-4 text-[var(--wa)]" />
+                            হোয়াটসঅ্যাপ: {s.whatsappNumber}
+                          </span>
+                        )}
+                        <span>
+                          জমা:{" "}
+                          {new Date(s.createdAt).toLocaleString("en-GB", {
+                            timeZone: "Asia/Dhaka",
+                          })}
+                          {s.platform ? ` · ${s.platform}` : ""}
+                          {s.entryDatetime ? ` · ${s.entryDatetime}` : ""}
+                        </span>
+                      </div>
+
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setStatus.mutate({
+                              id: s.id,
+                              status: s.status === "paid" ? "pending" : "paid",
+                            })
+                          }
+                          className={`flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm font-bold ${
+                            s.status === "paid"
+                              ? "border border-[var(--border)]"
+                              : "bg-[var(--wa)] text-white"
+                          }`}
+                        >
+                          <BadgeCheck className="h-4 w-4" />
+                          {s.status === "paid"
+                            ? "বাকি হিসেবে রাখুন"
+                            : "পেমেন্ট সম্পন্ন"}
+                        </button>
+                        {s.screenshotUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setZoom(s)}
+                            aria-label={`${s.userName}-এর স্ক্রিনশট বড় করে দেখুন`}
+                            className="flex items-center gap-1.5 rounded-full border border-[var(--border)] px-3.5 py-2 text-sm font-bold text-[var(--cyan)]"
+                          >
+                            <Eye className="h-4 w-4" />
+                            বড় করে দেখুন
+                          </button>
+                        )}
+                        {confirmDeleteId === s.id ? (
+                          <button
+                            type="button"
+                            onClick={() => remove.mutate(s.id)}
+                            disabled={remove.isPending}
+                            className="flex items-center gap-1.5 rounded-full bg-[var(--danger)] px-3.5 py-2 text-sm font-bold text-white"
+                          >
+                            <Trash2 className="h-4 w-4" /> নিশ্চিত ডিলিট?
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(s.id)}
+                            aria-label={`${s.userName}-এর সাবমিশন ডিলিট করুন`}
+                            className="flex items-center gap-1.5 rounded-full border border-[var(--border)] px-3.5 py-2 text-sm font-semibold text-[var(--dim)]"
+                          >
+                            <Trash2 className="h-4 w-4" /> ডিলিট
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })
+        )}
+
+        {zoom?.screenshotUrl && (
+          <div className="fixed inset-0 z-[60] flex flex-col items-center justify-center gap-3 bg-black/90 p-4 pb-safe">
+            <img
+              src={zoom.screenshotUrl}
+              alt={`${zoom.userName}-এর জমা দেওয়া স্ক্রিনশট বড় আকারে`}
+              className="min-h-0 max-w-full flex-1 rounded-xl object-contain"
+            />
+            <div className="flex shrink-0 flex-wrap justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => void downloadScreenshot(zoom)}
+                disabled={downloadingId === zoom.id}
+                aria-label={`${zoom.userName}-এর স্ক্রিনশট ডাউনলোড করুন`}
+                className="flex items-center gap-2 rounded-full bg-[var(--cyan)] px-5 py-3 font-bold text-[#04222b]"
+              >
+                {downloadingId === zoom.id ? (
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                ) : downloadedId === zoom.id ? (
+                  <Check className="h-5 w-5" />
+                ) : (
+                  <Download className="h-5 w-5" />
+                )}
+                {downloadedId === zoom.id
+                  ? "ডাউনলোড হয়েছে"
+                  : "স্ক্রিনশট ডাউনলোড করুন"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom(null)}
+                aria-label="স্ক্রিনশট বন্ধ করুন"
+                className="flex items-center gap-2 rounded-full border border-white/40 px-5 py-3 font-bold text-white"
+              >
+                <X className="h-5 w-5" /> বন্ধ করুন
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function App() {
+  const [profile, setProfile] = useState<Profile>(loadProfile);
+  const [hasAccount, setHasAccount] = useState<boolean>(() =>
+    isAccountComplete(loadProfile()),
+  );
+  const [editingAccount, setEditingAccount] = useState(false);
+  const [draft, setDraft] = useState(() => {
+    const p = loadProfile();
+    return {
+      name: p.name,
+      tokenName: p.tokenName,
+      number: p.number,
+      whatsappNumber: p.whatsappNumber,
+    };
+  });
+  const [accountError, setAccountError] = useState("");
+  const [stage, setStage] = useState<Stage>("entry");
+  const [coinsText, setCoinsText] = useState("");
+  const [image, setImage] = useState<PreparedImage | null>(null);
+  const [submissionId, setSubmissionId] = useState<number | null>(null);
+  const [savedAmount, setSavedAmount] = useState(0);
+  const [formError, setFormError] = useState("");
+  const [dragOver, setDragOver] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [secondsLeft, setSecondsLeft] = useState<number | null>(() =>
+    secondsToEightPmDhaka(),
+  );
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const holdTimerRef = useRef<number | null>(null);
+  const [holdingLogo, setHoldingLogo] = useState(false);
+  const sendInFlightRef = useRef(false);
+
+  const coins = Number(coinsText.replace(/[^\d]/g, "")) || 0;
+  const liveAmount = amountFor(coins);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+    } catch {
+      // Storage may be unavailable; the form still works.
+    }
+  }, [profile]);
+
+  // On open, pull the saved account from the database so the registered
+  // name / token / numbers come from the account record.
+  const accountSyncedRef = useRef(false);
+  useEffect(() => {
+    if (accountSyncedRef.current) return;
+    accountSyncedRef.current = true;
+    const initial = loadProfile();
+    if (!initial.accountId || !initial.accountToken) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { account } = await api.getAccount({
+          accountId: initial.accountId ?? 0,
+          accountToken: initial.accountToken,
+        });
+        if (cancelled || !account) return;
+        const next: Profile = {
+          name: account.name,
+          tokenName: account.tokenName,
+          number: account.payoutNumber,
+          whatsappNumber: account.whatsappNumber,
+          accountId: account.id,
+          accountToken: initial.accountToken,
+        };
+        setProfile(next);
+        setDraft({
+          name: next.name,
+          tokenName: next.tokenName,
+          number: next.number,
+          whatsappNumber: next.whatsappNumber,
+        });
+        if (isAccountComplete(next)) setHasAccount(true);
+      } catch {
+        // On-device profile still works if the account fetch fails.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setInterval(
+      () => setSecondsLeft(secondsToEightPmDhaka()),
+      30_000,
+    );
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const saveAccount = useMutation({
+    mutationFn: () =>
+      api.saveAccount({
+        accountId: profile.accountId ?? undefined,
+        accountToken: profile.accountToken || undefined,
+        name: draft.name.trim(),
+        tokenName: draft.tokenName.trim(),
+        payoutNumber: normalizeNumber(draft.number),
+        whatsappNumber: normalizeNumber(draft.whatsappNumber),
+      }),
+    onSuccess: (result) => {
+      if (result.ok && result.account) {
+        const account = result.account;
+        setProfile((p) => ({
+          name: account.name,
+          tokenName: account.tokenName,
+          number: account.payoutNumber,
+          whatsappNumber: account.whatsappNumber,
+          accountId: account.id,
+          accountToken: result.accountToken || p.accountToken,
+        }));
+        setHasAccount(true);
+        setEditingAccount(false);
+        setAccountError("");
+      } else if (result.code === "unauthorized") {
+        setProfile((p) => ({ ...p, accountId: null, accountToken: "" }));
+        setAccountError("আবার সেভ করুন।");
+      } else if (result.code === "bad_whatsapp") {
+        setAccountError("সঠিক ১১ ডিজিটের হোয়াটসঅ্যাপ নম্বর দিন (01 দিয়ে শুরু)।");
+      } else {
+        setAccountError("সঠিক ১১ ডিজিটের বিকাশ নম্বর দিন (01 দিয়ে শুরু)।");
+      }
+    },
+    onError: () =>
+      setAccountError("সেভ করা যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।"),
+  });
+
+  function handleAccountSave() {
+    setAccountError("");
+    if (!draft.name.trim()) {
+      setAccountError("আপনার নাম লিখুন।");
+      return;
+    }
+    if (!draft.tokenName.trim()) {
+      setAccountError("টোকেন নেম লিখুন।");
+      return;
+    }
+    if (!isBdMobile(draft.number)) {
+      setAccountError("সঠিক ১১ ডিজিটের বিকাশ নম্বর দিন (01 দিয়ে শুরু)।");
+      return;
+    }
+    if (!isBdMobile(draft.whatsappNumber)) {
+      setAccountError("সঠিক ১১ ডিজিটের হোয়াটসঅ্যাপ নম্বর দিন (01 দিয়ে শুরু)।");
+      return;
+    }
+    saveAccount.mutate();
+  }
+
+  function openAccountEdit() {
+    setDraft({
+      name: profile.name,
+      tokenName: profile.tokenName,
+      number: profile.number,
+      whatsappNumber: profile.whatsappNumber,
+    });
+    setAccountError("");
+    setEditingAccount(true);
+  }
+
+  const submit = useMutation({
+    mutationFn: () => {
+      if (!image || !profile.accountId) throw new Error("not ready");
+      return api.submitRequest({
+        accountId: profile.accountId,
+        accountToken: profile.accountToken,
+        tokenName: profile.tokenName.trim(),
+        coins,
+        payoutNumber: normalizeNumber(profile.number),
+        image: { dataBase64: image.dataBase64, mimeType: image.mimeType },
+      });
+    },
+  });
+
+  const updateDetails = useMutation({
+    mutationFn: () => {
+      if (!profile.accountId || !submissionId) throw new Error("not ready");
+      return api.updateSubmissionDetails({
+        accountId: profile.accountId,
+        accountToken: profile.accountToken,
+        submissionId,
+        tokenName: profile.tokenName.trim(),
+        payoutNumber: normalizeNumber(profile.number),
+      });
+    },
+  });
+
+  function whatsappUrl(): string {
+    const message = [
+      "আসসালামু আলাইকুম 🌙",
+      "*💰 পেমেন্ট রিকোয়েস্ট*",
+      `👤 নাম: *${profile.name.trim()}*`,
+      `🎟️ টোকেন নেম: *${profile.tokenName.trim()}*`,
+      `🪙 কয়েনের সংখ্যা: *${fmtCoins(coins)}*`,
+      `💵 প্রাপ্য অ্যামাউন্ট: *${fmtTaka(savedAmount || liveAmount)} টাকা*`,
+      "📱 বিকাশ নম্বর:",
+      normalizeNumber(profile.number),
+    ].join("\n");
+    return `https://wa.me/${ADMIN_WHATSAPP}?text=${encodeURIComponent(message)}`;
+  }
+
+  async function handleFile(file: File | undefined) {
+    if (!file) return;
+    setFormError("");
+    if (!file.type.startsWith("image/")) {
+      setFormError("শুধু ছবি (স্ক্রিনশট) আপলোড করা যাবে।");
+      return;
+    }
+    try {
+      setImage(await prepareImage(file));
+    } catch {
+      setFormError("এই ছবিটি খোলা যায়নি। JPG বা PNG স্ক্রিনশট দিয়ে আবার চেষ্টা করুন।");
+    }
+  }
+
+  function onFileChange(event: ChangeEvent<HTMLInputElement>) {
+    void handleFile(event.target.files?.[0]);
+    event.target.value = "";
+  }
+
+  function onDrop(event: DragEvent) {
+    event.preventDefault();
+    setDragOver(false);
+    void handleFile(event.dataTransfer.files?.[0]);
+  }
+
+  /** Save first (screenshot + manual coins), play the 3D math reveal,
+   *  then show the futuristic card. */
+  async function handleSubmit() {
+    setFormError("");
+    if (coins <= 0) {
+      setFormError("কত কয়েন করেছেন, সেই সংখ্যাটা লিখুন।");
+      return;
+    }
+    if (!image) {
+      setFormError("স্ক্রিনশটটা জমা দিন।");
+      return;
+    }
+    if (!profile.tokenName.trim()) {
+      setFormError("টোকেন নেম লিখুন।");
+      return;
+    }
+    if (!isBdMobile(profile.number)) {
+      setFormError("সঠিক ১১ ডিজিটের বিকাশ নম্বর দিন (01 দিয়ে শুরু)।");
+      return;
+    }
+    setStage("calculating");
+    const started = Date.now();
+    try {
+      const result = await submit.mutateAsync();
+      const wait = Math.max(0, 1700 - (Date.now() - started));
+      window.setTimeout(() => {
+        if (result.ok) {
+          setSubmissionId(result.id);
+          setSavedAmount(result.amountTaka);
+          setStage("card");
+        } else {
+          setStage("entry");
+          setFormError(
+            result.code === "duplicate"
+              ? "এই স্ক্রিনশটটি ইতিমধ্যে জমা দেওয়া হয়েছে। একই স্ক্রিনশট আবার দিলে পেমেন্ট হবে না।"
+              : result.code === "too_many_attempts"
+                ? "কিছুক্ষণ পরে আবার চেষ্টা করুন।"
+                : result.code === "bad_number"
+                  ? "সঠিক ১১ ডিজিটের বিকাশ নম্বর দিন (01 দিয়ে শুরু)।"
+                  : "জমা দেওয়া যায়নি। আবার চেষ্টা করুন।",
+          );
+        }
+      }, wait);
+    } catch {
+      setStage("entry");
+      setFormError("জমা দেওয়া যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।");
+    }
+  }
+
+  /** Card edits (only token name + bKash) save first, then WhatsApp opens. */
+  async function handleSendRequest() {
+    if (sendInFlightRef.current) return;
+    setFormError("");
+    if (!profile.tokenName.trim()) {
+      setFormError("টোকেন নেম লিখুন।");
+      return;
+    }
+    if (!isBdMobile(profile.number)) {
+      setFormError("সঠিক ১১ ডিজিটের বিকাশ নম্বর দিন (01 দিয়ে শুরু)।");
+      return;
+    }
+    const url = whatsappUrl();
+    sendInFlightRef.current = true;
+    setSending(true);
+    try {
+      const result = await updateDetails.mutateAsync();
+      if (result.ok) {
+        window.open(url, "_blank", "noopener");
+        setStage("sent");
+      } else {
+        setFormError("সেভ করা যায়নি। আবার চেষ্টা করুন।");
+      }
+    } catch {
+      setFormError("পাঠানো যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।");
+    } finally {
+      sendInFlightRef.current = false;
+      setSending(false);
+    }
+  }
+
+  function reset() {
+    setStage("entry");
+    setCoinsText("");
+    setImage(null);
+    setSubmissionId(null);
+    setSavedAmount(0);
+    setFormError("");
+  }
+
+  /** Secret admin entry: press and hold the logo until the lock appears. */
+  function startLogoHold() {
+    cancelLogoHold();
+    setHoldingLogo(true);
+    holdTimerRef.current = window.setTimeout(() => {
+      holdTimerRef.current = null;
+      setHoldingLogo(false);
+      try {
+        navigator.vibrate?.(40);
+      } catch {
+        // Vibration is a nicety only.
+      }
+      setAdminOpen(true);
+    }, 850);
+  }
+
+  function cancelLogoHold() {
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    setHoldingLogo(false);
+  }
+
+  const countdownText =
+    secondsLeft === null
+      ? null
+      : `${bnNum(Math.floor(secondsLeft / 3600))} ঘণ্টা ${bnNum(
+          Math.floor((secondsLeft % 3600) / 60),
+        )} মিনিট`;
+
+  const infoPoints = [
+    {
+      icon: Clock3,
+      title: "রাত ৮টার মধ্যে পেমেন্ট",
+      text: countdownText
+        ? `আজকের পেমেন্টের আর বাকি ${countdownText}।`
+        : "আজকের রিকোয়েস্টের পেমেন্ট রাত ৮টার মধ্যে।",
+    },
+    {
+      icon: Coins,
+      title: "রেট নির্দিষ্ট",
+      text: "1,000 কয়েন = ৳10 — কেউ বদলাতে পারবে না।",
+    },
+    {
+      icon: Camera,
+      title: "কয়েন লিখুন, স্ক্রিনশট দিন",
+      text: "কত কয়েন করেছেন নিজে লিখুন, সাথে History স্ক্রিনশটটা জমা দিন।",
+    },
+    {
+      icon: AlertTriangle,
+      title: "একই স্ক্রিনশট দুইবার নয়",
+      text: "একই স্ক্রিনশট আবার দিলে পেমেন্ট হবে না।",
+    },
+    {
+      icon: MessageCircle,
+      title: "Send Payment Request",
+      text: "বাটন চাপলেই রিকোয়েস্ট অ্যাডমিনের হোয়াটসঅ্যাপে যাবে।",
+    },
+    {
+      icon: ShieldCheck,
+      title: "তথ্য সেভ থাকে",
+      text: "নাম, টোকেন নেম ও বিকাশ নম্বর অ্যাকাউন্টে সেভ থাকে।",
+    },
+  ];
+
+  const registerForm = (
+    <section aria-label="অ্যাকাউন্ট তৈরি করুন" className="panel enter-in enter-2 p-5 sm:p-7">
+      <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--accent)]/15">
+        <User className="h-7 w-7 text-[var(--accent)]" />
+      </span>
+      <h2 className="mt-3 text-2xl font-bold">
+        {editingAccount ? "তথ্য বদলান" : "অ্যাকাউন্ট তৈরি করুন"}
+      </h2>
+      <p className="mt-1 text-sm text-[var(--dim)]">
+        এই তথ্যগুলো একবারই দিতে হবে, অ্যাকাউন্টে সেভ থাকবে।
+      </p>
+
+      <label htmlFor="account-name" className="mt-5 block text-sm font-bold text-[var(--dim)]">
+        আপনার নাম
+      </label>
+      <input
+        id="account-name"
+        {...FIELDS.saveAccount.name}
+        value={draft.name}
+        onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
+        placeholder="যেমন: রহিম উদ্দিন"
+        autoComplete="name"
+        className="field mt-1"
+      />
+
+      <label htmlFor="account-token" className="mt-4 block text-sm font-bold text-[var(--dim)]">
+        টোকেন নেম
+      </label>
+      <input
+        id="account-token"
+        {...FIELDS.saveAccount.tokenName}
+        value={draft.tokenName}
+        onChange={(e) => setDraft((d) => ({ ...d, tokenName: e.target.value }))}
+        placeholder="টোকেন নেম / টোকেন ইউজারনেম"
+        autoComplete="off"
+        className="field mt-1"
+      />
+
+      <label htmlFor="account-number" className="mt-4 block text-sm font-bold text-[var(--dim)]">
+        বিকাশ নম্বর
+      </label>
+      <input
+        id="account-number"
+        {...FIELDS.saveAccount.payoutNumber}
+        value={draft.number}
+        onChange={(e) => setDraft((d) => ({ ...d, number: e.target.value }))}
+        placeholder="01XXXXXXXXX"
+        inputMode="tel"
+        autoComplete="tel"
+        className="field num mt-1 tracking-wider"
+      />
+
+      <label htmlFor="account-whatsapp" className="mt-4 block text-sm font-bold text-[var(--dim)]">
+        হোয়াটসঅ্যাপ নম্বর
+      </label>
+      <input
+        id="account-whatsapp"
+        {...FIELDS.saveAccount.whatsappNumber}
+        value={draft.whatsappNumber}
+        onChange={(e) =>
+          setDraft((d) => ({ ...d, whatsappNumber: e.target.value }))
+        }
+        placeholder="01XXXXXXXXX"
+        inputMode="tel"
+        autoComplete="tel"
+        className="field num mt-1 tracking-wider"
+      />
+
+      {accountError && (
+        <p className="pop-in mt-4 rounded-xl border border-[var(--danger)]/50 bg-[var(--danger)]/10 px-4 py-3 font-semibold text-rose-200">
+          {accountError}
+        </p>
+      )}
+      <button
+        type="button"
+        onClick={handleAccountSave}
+        disabled={saveAccount.isPending}
+        className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--accent)] px-5 py-4 text-lg font-bold text-[var(--on-accent)] shadow-[0_14px_34px_rgba(0,224,184,0.35)] transition disabled:opacity-60"
+      >
+        {saveAccount.isPending ? (
+          <Loader2 className="h-6 w-6 animate-spin" />
+        ) : (
+          <Check className="h-6 w-6" />
+        )}
+        {editingAccount ? "সেভ করুন" : "অ্যাকাউন্ট তৈরি করুন"}
+      </button>
+      {editingAccount && (
+        <button
+          type="button"
+          onClick={() => setEditingAccount(false)}
+          className="mt-3 w-full rounded-full border border-[var(--border)] px-4 py-2 font-semibold"
+        >
+          বাতিল
+        </button>
+      )}
+    </section>
+  );
+
+  const mainPanel = (
+    <section aria-label="কয়েন জমা দিন" className="enter-in enter-2">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        onChange={onFileChange}
+        aria-label="স্ক্রিনশট আপলোড করুন"
+        className="hidden"
+      />
+
+      {stage === "sent" ? (
+        <div className="panel pop-in p-6 text-center sm:p-8">
+          <svg viewBox="0 0 52 52" className="mx-auto h-16 w-16" aria-hidden="true">
+            <circle cx="26" cy="26" r="24" fill="none" stroke="var(--wa)" strokeWidth="3" />
+            <path
+              className="check-draw"
+              fill="none"
+              stroke="var(--wa)"
+              strokeWidth="4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M14 27l8 8 16-17"
+            />
+          </svg>
+          <h2 className="mt-2 text-2xl font-bold">Send Successful ✓</h2>
+          <p className="accent-text mt-1 flex items-center justify-center gap-1.5 text-lg font-bold">
+            <Clock3 className="h-5 w-5" />
+            রাত ৮টার মধ্যে পেমেন্ট পাবেন
+          </p>
+          <p className="num mt-1 text-sm text-[var(--dim)]">
+            {fmtCoins(coins)} কয়েন = ৳{fmtTaka(savedAmount || liveAmount)} · বিকাশ{" "}
+            {normalizeNumber(profile.number)}
+          </p>
+          <a
+            href={whatsappUrl()}
+            target="_blank"
+            rel="noreferrer"
+            className="ring-pulse mt-5 flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--wa)] px-5 py-3.5 text-lg font-bold text-white"
+          >
+            <MessageCircle className="h-6 w-6" />
+            অ্যাডমিনকে হোয়াটসঅ্যাপে পাঠান
+          </a>
+          <button
+            type="button"
+            onClick={reset}
+            className="mt-3 inline-flex items-center gap-2 rounded-full border border-[var(--border)] px-4 py-2 font-semibold"
+          >
+            <RotateCcw className="h-4 w-4" /> আরেকটি রিকোয়েস্ট পাঠান
+          </button>
+        </div>
+      ) : stage === "calculating" ? (
+        <div
+          className="panel math-stage overflow-hidden p-6 text-center sm:p-10"
+          aria-live="polite"
+        >
+          <p className="math-flip text-sm font-bold text-[var(--dim)]">
+            আপনার কয়েন
+          </p>
+          <p className="math-flip num mt-1 text-5xl font-bold sm:text-6xl">
+            {fmtCoins(coins)}
+            <span className="ml-2 text-2xl text-[var(--dim)]">কয়েন</span>
+          </p>
+          <p className="math-flip math-flip-2 num mx-auto mt-5 flex max-w-[420px] flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-2xl border border-[var(--border)] bg-black/25 px-4 py-3 text-lg font-semibold">
+            <span>{fmtCoins(coins)} কয়েন</span>
+            <span className="accent-text">× ৳10 / 1,000</span>
+            <span>=</span>
+            <span className="accent-text font-bold">৳{fmtTaka(liveAmount)}</span>
+          </p>
+          <div className="math-flip math-flip-3 mt-5">
+            <p className="text-sm font-bold text-[var(--dim)]">আপনার প্রাপ্য অ্যামাউন্ট</p>
+            <p className="accent-text amount-glow num text-6xl font-bold leading-tight sm:text-7xl">
+              ৳
+              <CountUp
+                value={liveAmount}
+                delay={650}
+                duration={900}
+                format={(n) => fmtTaka(Math.round(n * 100) / 100)}
+              />
+            </p>
+          </div>
+          <div className="shimmer-line mx-auto mt-6 h-1.5 max-w-[320px] rounded-full" />
+        </div>
+      ) : stage === "card" ? (
+        <div>
+          <div className="holo-card pop-in p-5 sm:p-7">
+            <div className="relative z-10">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-bold text-[var(--dim)]">প্রাপ্য অ্যামাউন্ট</p>
+                  <p className="accent-text amount-glow num text-5xl font-bold leading-tight sm:text-6xl">
+                    ৳
+                    <CountUp
+                      value={savedAmount || liveAmount}
+                      format={(n) => fmtTaka(Math.round(n * 100) / 100)}
+                    />
+                  </p>
+                  <p className="num mt-1 flex items-center gap-1.5 font-semibold text-[var(--dim)]">
+                    <Coins className="h-4 w-4 text-[var(--gold)]" />
+                    {fmtCoins(coins)} কয়েন × ৳10 / 1,000
+                  </p>
+                </div>
+                {image && (
+                  <img
+                    src={image.previewUrl}
+                    alt="জমা দেওয়া স্ক্রিনশট"
+                    className="h-16 w-10 shrink-0 rounded-lg border border-white/25 object-cover object-top"
+                  />
+                )}
+              </div>
+
+              <dl className="mt-5 space-y-3">
+                <div className="flex items-center justify-between gap-3 rounded-2xl bg-black/25 px-4 py-3">
+                  <dt className="flex items-center gap-1.5 text-sm font-bold text-[var(--dim)]">
+                    <User className="h-4 w-4" /> নাম
+                  </dt>
+                  <dd className="font-bold">{profile.name}</dd>
+                </div>
+                <div className="flex items-center justify-between gap-3 rounded-2xl bg-black/25 px-4 py-3">
+                  <dt className="flex items-center gap-1.5 text-sm font-bold text-[var(--dim)]">
+                    <MessageCircle className="h-4 w-4 text-[var(--wa)]" /> হোয়াটসঅ্যাপ
+                  </dt>
+                  <dd className="num font-bold tracking-wide">
+                    {normalizeNumber(profile.whatsappNumber)}
+                  </dd>
+                </div>
+              </dl>
+
+              <label
+                htmlFor="card-token"
+                className="mt-4 flex items-center gap-1 text-sm font-bold text-[var(--dim)]"
+              >
+                <KeyRound className="h-4 w-4" /> টোকেন নেম
+                <Pencil className="h-3.5 w-3.5" />
+              </label>
+              <input
+                id="card-token"
+                {...FIELDS.updateSubmissionDetails.tokenName}
+                value={profile.tokenName}
+                onChange={(e) =>
+                  setProfile((p) => ({ ...p, tokenName: e.target.value }))
+                }
+                placeholder="টোকেন নেম"
+                autoComplete="off"
+                className="field mt-1"
+              />
+
+              <label
+                htmlFor="card-number"
+                className="mt-4 flex items-center gap-1 text-sm font-bold text-[var(--dim)]"
+              >
+                <Wallet className="h-4 w-4 text-pink-300" /> বিকাশ নম্বর
+                <Pencil className="h-3.5 w-3.5" />
+              </label>
+              <input
+                id="card-number"
+                {...FIELDS.updateSubmissionDetails.payoutNumber}
+                value={profile.number}
+                onChange={(e) =>
+                  setProfile((p) => ({ ...p, number: e.target.value }))
+                }
+                placeholder="01XXXXXXXXX"
+                inputMode="tel"
+                autoComplete="tel"
+                className="field num mt-1 tracking-wider"
+              />
+              <p className="mt-2 flex items-center gap-1.5 text-sm font-semibold text-[var(--wa)]">
+                <BadgeCheck className="h-4 w-4" />
+                জমা হয়েছে — রাত ৮টার মধ্যে পেমেন্ট পাবেন
+              </p>
+            </div>
+          </div>
+
+          {formError && (
+            <p className="pop-in mt-4 rounded-xl border border-[var(--danger)]/50 bg-[var(--danger)]/10 px-4 py-3 font-semibold text-rose-200">
+              {formError}
+            </p>
+          )}
+
+          <button
+            type="button"
+            onClick={() => void handleSendRequest()}
+            disabled={sending}
+            className={`pop-in pop-in-2 mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--wa)] px-5 py-4 text-lg font-bold text-white shadow-[0_16px_38px_rgba(34,197,94,0.4)] transition disabled:opacity-70 ${
+              sending ? "send-glow" : ""
+            }`}
+          >
+            {sending ? (
+              <Loader2 className="h-6 w-6 animate-spin" />
+            ) : (
+              <Send className="h-6 w-6" />
+            )}
+            {sending ? "পাঠানো হচ্ছে…" : "Send Payment Request"}
+          </button>
+          <p className="mt-2 text-center text-sm text-[var(--dim)]">
+            বাটন চাপলেই অ্যাডমিনের হোয়াটসঅ্যাপে রিকোয়েস্ট যাবে
+          </p>
+        </div>
+      ) : (
+        <div className="panel p-5 sm:p-7">
+          <label
+            htmlFor="coins-input"
+            className="flex items-center gap-1.5 text-sm font-bold text-[var(--dim)]"
+          >
+            <Coins className="h-4 w-4 text-[var(--gold)]" />
+            কত কয়েন করেছেন?
+          </label>
+          <input
+            id="coins-input"
+            {...FIELDS.submitRequest.coins}
+            type="text"
+            inputMode="numeric"
+            autoComplete="off"
+            value={coinsText}
+            onChange={(e) =>
+              setCoinsText(e.target.value.replace(/[^\d]/g, "").slice(0, 9))
+            }
+            placeholder="যেমন: 17696"
+            aria-label="কয়েনের সংখ্যা লিখুন"
+            className="field num mt-1.5 py-4 text-center text-3xl font-bold tracking-wide"
+          />
+
+          <div className="mt-4 min-h-[92px] text-center" aria-live="polite">
+            {coins > 0 ? (
+              <>
+                <p key={coinsText} className="digit-pop num text-4xl font-bold sm:text-5xl">
+                  {fmtCoins(coins)}
+                  <span className="ml-2 text-xl text-[var(--dim)]">কয়েন</span>
+                </p>
+                <p className="num mt-1 text-lg font-semibold text-[var(--dim)]">
+                  × ৳10 / 1,000 ={" "}
+                  <span className="accent-text amount-glow text-2xl font-bold">
+                    ৳{fmtTaka(liveAmount)}
+                  </span>
+                </p>
+              </>
+            ) : (
+              <p className="pt-3 text-[var(--dim)]">
+                কয়েনের সংখ্যা লিখলেই প্রাপ্য টাকা এখানে দেখা যাবে
+                <span className="num mt-1 block text-sm">1,000 কয়েন = ৳10</span>
+              </p>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragOver(true);
+            }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={onDrop}
+            className={`upload-zone flex w-full items-center gap-3 px-4 py-3 text-left ${
+              dragOver ? "drag-over" : ""
+            }`}
+          >
+            {image ? (
+              <img
+                src={image.previewUrl}
+                alt="জমা দেওয়ার স্ক্রিনশট"
+                className="h-14 w-9 shrink-0 rounded-md border border-white/25 object-cover object-top"
+              />
+            ) : (
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]">
+                <ImageUp className="h-5 w-5" />
+              </span>
+            )}
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-1.5 font-bold leading-tight">
+                {image ? "স্ক্রিনশট দেওয়া হয়েছে" : "স্ক্রিনশট জমা দিন"}
+                {image && <Check className="h-4 w-4 text-[var(--wa)]" />}
+              </span>
+              <span className="mt-0.5 block text-sm text-[var(--dim)]">
+                {image ? "বদলাতে ট্যাপ করুন" : "History পেজের স্ক্রিনশট · ট্যাপ করুন"}
+              </span>
+            </span>
+          </button>
+
+          {formError && (
+            <p className="pop-in mt-4 rounded-xl border border-[var(--danger)]/50 bg-[var(--danger)]/10 px-4 py-3 font-semibold text-rose-200">
+              {formError}
+            </p>
+          )}
+
+          <button
+            type="button"
+            onClick={() => void handleSubmit()}
+            className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--accent)] px-5 py-4 text-lg font-bold text-[var(--on-accent)] shadow-[0_14px_34px_rgba(0,224,184,0.35)] transition active:scale-[0.99]"
+          >
+            <Sparkles className="h-6 w-6" />
+            জমা দিন
+          </button>
+          <p className="mt-3 text-right">
+            <button
+              type="button"
+              onClick={openAccountEdit}
+              className="text-xs font-semibold text-[var(--dim)] underline-offset-2 hover:underline"
+            >
+              অ্যাকাউন্টের তথ্য বদলান
+            </button>
+          </p>
+        </div>
+      )}
+    </section>
+  );
+
+  return (
+    <div className="bg-scene bg-grid min-h-screen">
+      <SafeAreaTopScrim backgroundColor="#070b22" />
+
+      <header className="relative mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 pt-safe sm:px-6">
+        <div className="enter-in py-3">
+          <button
+            type="button"
+            aria-label="Get Payment"
+            onPointerDown={startLogoHold}
+            onPointerUp={cancelLogoHold}
+            onPointerLeave={cancelLogoHold}
+            onPointerCancel={cancelLogoHold}
+            onContextMenu={(e) => e.preventDefault()}
+            className="flex select-none items-center gap-2.5 rounded-2xl [-webkit-touch-callout:none]"
+          >
+            <span
+              className={`relative flex h-11 w-11 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br from-[var(--accent)] to-[var(--accent-2)] shadow-[0_10px_26px_rgba(0,224,184,0.4)] transition-transform duration-300 ${
+                holdingLogo ? "scale-110" : ""
+              }`}
+            >
+              <Coins className="coin-float h-6 w-6 text-[#ffe9a8]" />
+              {holdingLogo && (
+                <span className="hold-bar absolute bottom-0 left-0 h-1 bg-white/90" />
+              )}
+            </span>
+            <span className="text-xl font-bold tracking-tight">Get Payment</span>
+          </button>
+        </div>
+        <p className="enter-in enter-1 num flex items-center gap-2 rounded-full border border-[var(--border)] bg-black/25 px-3.5 py-1.5 text-sm font-bold">
+          <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--wa)]" />
+          1,000 কয়েন = ৳10
+        </p>
+      </header>
+
+      <main className="relative mx-auto w-full max-w-6xl px-4 pb-14 sm:px-6">
+        {/* Mobile: core flow first. Desktop: split hero + panel design. */}
+        <div className="mt-2 grid items-start gap-8 lg:mt-8 lg:grid-cols-[1.05fr_1fr] lg:gap-12">
+          <div className="hidden lg:block">
+            <div className="enter-in enter-1 relative pt-6">
+              <div className="relative mb-8 h-28 w-28" aria-hidden="true">
+                <span className="coin-float absolute inset-0 flex items-center justify-center rounded-full bg-gradient-to-br from-[#ffe27a] via-[var(--gold)] to-[#d98a00] shadow-[0_22px_50px_rgba(255,201,60,0.4)]">
+                  <Coins className="h-14 w-14 text-[#6b4a00]" />
+                </span>
+                <span className="orbit absolute left-1/2 top-1/2 -ml-2.5 -mt-2.5 h-5 w-5 rounded-full bg-[var(--cyan)] shadow-[0_0_18px_rgba(34,211,238,0.9)]" />
+              </div>
+              <h1 className="text-5xl font-bold leading-[1.15]">
+                কয়েন লিখুন,
+                <br />
+                স্ক্রিনশট দিন,
+                <br />
+                <span className="accent-text amount-glow">রাত ৮টায় টাকা নিন</span>
+              </h1>
+              <p className="mt-4 max-w-md text-lg text-[var(--dim)]">
+                কত কয়েন করেছেন নিজে লিখুন, History স্ক্রিনশটটা জমা দিন।
+                প্রাপ্য টাকা সঙ্গে সঙ্গে হিসাব হয়ে কার্ডে দেখা যাবে।
+              </p>
+              <ol className="mt-8 space-y-3">
+                {[
+                  "কয়েনের সংখ্যা ম্যানুয়ালি লিখুন",
+                  "History স্ক্রিনশট জমা দিন",
+                  "Send Payment Request চাপুন — রিকোয়েস্ট হোয়াটসঅ্যাপে যাবে",
+                ].map((step, i) => (
+                  <li
+                    key={step}
+                    className="enter-in flex items-center gap-3 font-semibold"
+                    style={{ animationDelay: `${0.2 + i * 0.12}s` }}
+                  >
+                    <span className="num flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent)]/15 font-bold text-[var(--accent)]">
+                      {i + 1}
+                    </span>
+                    {step}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </div>
+
+          <div className="mx-auto w-full max-w-xl lg:mx-0 lg:max-w-none">
+            {!hasAccount || editingAccount ? registerForm : mainPanel}
+          </div>
+        </div>
+
+        <section aria-label="জেনে নিন" className="mt-10 lg:mt-16">
+          <h2 className="text-lg font-bold">জেনে নিন</h2>
+          <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {infoPoints.map((point, i) => (
+              <li
+                key={point.title}
+                className="bullet-in flex gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/80 p-4"
+                style={{ animationDelay: `${i * 110}ms` }}
+              >
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--accent)]/12">
+                  <point.icon className="h-5 w-5 text-[var(--accent)]" />
+                </span>
+                <span>
+                  <span className="block font-bold leading-snug">{point.title}</span>
+                  <span className="mt-0.5 block text-sm leading-snug text-[var(--dim)]">
+                    {point.text}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </main>
+
+      {adminOpen && <AdminPanel onClose={() => setAdminOpen(false)} />}
+    </div>
+  );
+}

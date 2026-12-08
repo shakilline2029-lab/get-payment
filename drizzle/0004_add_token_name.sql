@@ -1,0 +1,1 @@
+ALTER TABLE submissions ADD COLUMN token_name TEXT NOT NULL DEFAULT '';
