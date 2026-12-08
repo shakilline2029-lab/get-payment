@@ -1,0 +1,45 @@
+// Firestore rules for Get Payment.
+//
+// Deploy them from the Firebase console (Firestore → Rules) or with the
+// Firebase CLI (`firebase deploy --only firestore:rules`). Until they are
+// published, the database stays in test mode (open) — publish these rules
+// before sharing the live link.
+//
+// What the rules do:
+//  - accounts: only the signed-in anonymous device that owns the account
+//    (document id == auth uid) can read or write it. Nobody can open or
+//    change another user's account.
+//  - submissions: anyone signed in can CREATE a submission only for their
+//    own account (accountId == auth uid), so a user cannot file a request
+//    under someone else's name. Reads and admin writes (mark paid /
+//    delete) are allowed for any signed-in device, because the admin panel
+//    runs on the owner's phone under a different anonymous uid and the
+//    admin PIN gate lives in the app. This is the known tradeoff of a
+//    serverless port — see README.md. For full server-grade admin
+//    enforcement, move admin actions to Cloud Functions (requires a
+//    Blaze plan) in a later step.
+//  - attempts: signed-in devices can log attempts and read them (admin).
+//  - settings: signed-in devices can read/write the admin PIN lock state.
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /accounts/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+    match /submissions/{id} {
+      allow create: if request.auth != null
+        && request.resource.data.accountId == request.auth.uid;
+      // Reads and admin writes (mark paid / delete) need any signed-in
+      // device: the admin panel runs on the owner's phone under a
+      // different anonymous uid, and the admin PIN gate lives in the app.
+      // This is the known tradeoff of a serverless port — see README.md.
+      allow read, update, delete: if request.auth != null;
+    }
+    match /attempts/{id} {
+      allow create, read: if request.auth != null;
+    }
+    match /settings/{key} {
+      allow read, write: if request.auth != null;
+    }
+  }
+}
