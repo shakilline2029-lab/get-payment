@@ -276,7 +276,7 @@ body {
   from { width: 0%; }
   to { width: 100%; }
 }
-.hold-bar { animation: hold-fill 0.85s linear both; }
+.hold-bar { animation: hold-fill 3s linear both; }
 
 @media (prefers-reduced-motion: reduce) {
   .enter-in, .pop-in, .digit-pop, .math-flip, .amount-glow,

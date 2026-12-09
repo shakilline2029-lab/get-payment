@@ -242,6 +242,7 @@ function AdminPanel({ onClose }: { onClose: () => void }) {
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [downloadedId, setDownloadedId] = useState<string | null>(null);
   const copyTimer = useRef<number | null>(null);
+  const keypadRef = useRef<HTMLDivElement | null>(null);
   const [pin, setPin] = useState("");
   const [unlockedPin, setUnlockedPin] = useState<string | null>(null);
   const [pinError, setPinError] = useState("");
@@ -298,6 +299,12 @@ function AdminPanel({ onClose }: { onClose: () => void }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
+
+  // When the lock screen opens, bring the PIN keypad into view so the
+  // user never has to scroll to find it.
+  useEffect(() => {
+    keypadRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, []);
 
   const list = useQuery({
     queryKey: ["submissions", unlockedPin],
@@ -518,7 +525,7 @@ function AdminPanel({ onClose }: { onClose: () => void }) {
               </p>
             )}
 
-            <div className="mx-auto mt-6 grid max-w-[280px] grid-cols-3 gap-3">
+            <div ref={keypadRef} className="mx-auto mt-6 grid max-w-[280px] grid-cols-3 gap-3">
               {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => (
                 <button
                   key={d}
@@ -1504,7 +1511,7 @@ export function App() {
         // Vibration is a nicety only.
       }
       setAdminOpen(true);
-    }, 850);
+    }, 3000);
   }
 
   function cancelLogoHold() {
