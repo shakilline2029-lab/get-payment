@@ -56,3 +56,51 @@ export function base64ToBytes(dataBase64: string): Uint8Array {
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
   return bytes;
 }
+
+/** Daily submission window in Dhaka time.
+ *  Submissions open at midnight (00:00) and close at 3 PM (15:00).
+ *  From 2 PM the countdown shows how much time is left to submit. */
+export const SUBMIT_CLOSE_HOUR = 15;
+export const SUBMIT_COUNTDOWN_START_HOUR = 14;
+
+export type SubmitWindowStatus = "open" | "countdown" | "closed";
+
+export function submitWindow(date: Date): {
+  status: SubmitWindowStatus;
+  msUntilClose: number;
+  msUntilOpen: number;
+} {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Dhaka",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const get = (type: string) =>
+    Number(parts.find((p) => p.type === type)?.value ?? "0");
+  const sinceMidnightMs =
+    (get("hour") * 3600 + get("minute") * 60 + get("second")) * 1000;
+  const closeMs = SUBMIT_CLOSE_HOUR * 3_600_000;
+  const countdownMs = SUBMIT_COUNTDOWN_START_HOUR * 3_600_000;
+  if (sinceMidnightMs >= closeMs) {
+    // Closed until midnight.
+    return {
+      status: "closed",
+      msUntilClose: 0,
+      msUntilOpen: 86_400_000 - sinceMidnightMs,
+    };
+  }
+  if (sinceMidnightMs >= countdownMs) {
+    return {
+      status: "countdown",
+      msUntilClose: closeMs - sinceMidnightMs,
+      msUntilOpen: 0,
+    };
+  }
+  return { status: "open", msUntilClose: closeMs - sinceMidnightMs, msUntilOpen: 0 };
+}
+
+export function isSubmissionOpen(date: Date): boolean {
+  return submitWindow(date).status !== "closed";
+}

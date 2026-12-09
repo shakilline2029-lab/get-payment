@@ -62,6 +62,7 @@ import {
   base64ToBytes,
   currentWeek,
   isBdMobile,
+  isSubmissionOpen,
   normalizeNumber,
   sha256Hex,
   todayInDhaka,
@@ -342,6 +343,9 @@ export async function submitRequest(args: {
     });
     return { ok: false, code, id: "", amountTaka, entryDate: today };
   };
+
+  // Daily window: submissions close at 3 PM Dhaka, reopen at midnight.
+  if (!isSubmissionOpen(new Date())) return reject("closed");
 
   const account = await verifiedAccount(args.accountId, args.accountToken);
   if (!account) return reject("account_required");

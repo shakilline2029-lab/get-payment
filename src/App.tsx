@@ -41,6 +41,7 @@ import * as api from "./lib/db";
 import { verifyAdminPin as verifyAdminPinFn } from "./lib/admin";
 import { FIREBASE_CONFIGURED, ensureAuth } from "./lib/firebase";
 import type { Submission } from "./lib/db";
+import { submitWindow } from "./lib/util";
 const ADMIN_WHATSAPP = "8801902078035";
 const PROFILE_KEY = "get-payment-profile";
 
@@ -1335,6 +1336,7 @@ export function App() {
   const [secondsLeft, setSecondsLeft] = useState<number | null>(() =>
     secondsToEightPmDhaka(),
   );
+  const [windowState, setWindowState] = useState(() => submitWindow(new Date()));
   const fileInputRef = useRef<HTMLInputElement>(null);
   const holdTimerRef = useRef<number | null>(null);
   const [holdingLogo, setHoldingLogo] = useState(false);
@@ -1396,6 +1398,16 @@ export function App() {
     const timer = window.setInterval(
       () => setSecondsLeft(secondsToEightPmDhaka()),
       30_000,
+    );
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Submission window clock — ticks every second so the last-hour
+  // countdown stays live and the form closes right at 3 PM Dhaka.
+  useEffect(() => {
+    const timer = window.setInterval(
+      () => setWindowState(submitWindow(new Date())),
+      1000,
     );
     return () => window.clearInterval(timer);
   }, []);
@@ -1569,6 +1581,10 @@ export function App() {
    *  then show the futuristic card. */
   async function handleSubmit() {
     setFormError("");
+    if (submitWindow(new Date()).status === "closed") {
+      setFormError("জমা বন্ধ আছে — রাত ১২টার পর আবার জমা দিতে পারবেন।");
+      return;
+    }
     if (coins <= 0) {
       setFormError("কত কয়েন করেছেন, সেই সংখ্যাটা লিখুন।");
       return;
@@ -1598,7 +1614,9 @@ export function App() {
         } else {
           setStage("entry");
           setFormError(
-            result.code === "duplicate"
+            result.code === "closed"
+              ? "জমা বন্ধ আছে — রাত ১২টার পর আবার জমা দিতে পারবেন।"
+              : result.code === "duplicate"
               ? "এই স্ক্রিনশটটি ইতিমধ্যে জমা দেওয়া হয়েছে। একই স্ক্রিনশট আবার দিলে পেমেন্ট হবে না."
               : result.code === "image_too_large"
                 ? "স্ক্রিনশটটা অনেক বড় — ছবিটা ছোট করে (বা ক্রপ করে) আবার দিন।"
@@ -1855,6 +1873,22 @@ export function App() {
         className="hidden"
       />
 
+      {/* Last-hour countdown: only the time left, highlighted. Shows
+          from 2 PM Dhaka until submissions close at 3 PM. */}
+      {windowState.status === "countdown" && (
+        <div className="countdown-pill num mx-auto mb-4 flex w-fit items-center gap-2 rounded-full bg-gradient-to-r from-[#ffdf6b] via-[#ffc93c] to-[#ff9d00] px-4 py-2 text-base font-bold text-[#5b3a00] sm:text-lg">
+          <span className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-[#b45309]" />
+          {bnNum(Math.floor(windowState.msUntilClose / 60000))}:
+          {bnNum(
+            String(Math.floor((windowState.msUntilClose % 60000) / 1000)).padStart(
+              2,
+              "0",
+            ),
+          )}{" "}
+          বাকি
+        </div>
+      )}
+
       {stage === "sent" ? (
         <div className="panel pop-in p-5 text-center sm:p-8">
           <svg viewBox="0 0 52 52" className="mx-auto h-16 w-16" aria-hidden="true">
@@ -2057,6 +2091,14 @@ export function App() {
           </button>
           <p className="mt-2 text-center text-sm text-[var(--dim)]">
             বাটন চাপলেই অ্যাডমিনের হোয়াটসঅ্যাপে রিকোয়েস্ট যাবে
+          </p>
+        </div>
+      ) : windowState.status === "closed" ? (
+        <div className="panel pop-in p-5 text-center sm:p-8">
+          <Clock3 className="mx-auto h-10 w-10 text-[var(--dim)]" />
+          <p className="mt-3 text-xl font-bold sm:text-2xl">জমা বন্ধ আছে</p>
+          <p className="mt-1 font-semibold text-[var(--dim)]">
+            রাত ১২টায় আবার খুলবে
           </p>
         </div>
       ) : (

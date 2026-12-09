@@ -278,10 +278,16 @@ body {
 }
 .hold-bar { animation: hold-fill 3s linear both; }
 
+@keyframes countdown-glow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 201, 60, 0.45), 0 10px 30px rgba(255, 170, 0, 0.25); }
+  50% { box-shadow: 0 0 0 6px rgba(255, 201, 60, 0.12), 0 10px 34px rgba(255, 170, 0, 0.4); }
+}
+.countdown-pill { animation: countdown-glow 1.6s ease-in-out infinite; }
+
 @media (prefers-reduced-motion: reduce) {
   .enter-in, .pop-in, .digit-pop, .math-flip, .amount-glow,
   .coin-float, .orbit, .ring-pulse, .send-glow, .check-draw,
-  .bullet-in, .shimmer-line, .holo-card::after, .shake {
+  .bullet-in, .shimmer-line, .holo-card::after, .shake, .countdown-pill {
     animation: none;
   }
 }
