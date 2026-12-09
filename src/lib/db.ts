@@ -48,6 +48,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   orderBy,
   query,
   setDoc,
@@ -356,22 +357,22 @@ export async function submitRequest(args: {
   await purgePreviousWeeks().catch(() => 0);
 
   // 5 failed attempts within an hour for this number blocks further tries.
+  // NOTE: no orderBy() here on purpose. A where() + orderBy() query needs a
+  // Firestore composite index that does not exist, and Firestore throws
+  // "The query requires an index" — which made every submission fail with a
+  // generic error. Fetch by number only and sort newest-first in code.
   const oneHourAgo = Date.now() - 3_600_000;
   const recent = await getDocs(
-    query(
-      collection(db, "attempts"),
-      where("payoutNumber", "==", number),
-      orderBy("createdAtMs", "desc"),
-      limit(20),
-    ),
+    query(collection(db, "attempts"), where("payoutNumber", "==", number), limit(100)),
   );
-  const failedRecent = recent.docs.filter((d) => {
-    const data = d.data() as Partial<AttemptDoc>;
-    return (
-      (data.createdAtMs ?? 0) > oneHourAgo &&
-      (data.result === "duplicate" || data.result === "bad_number")
-    );
-  });
+  const failedRecent = recent.docs
+    .map((d) => d.data() as Partial<AttemptDoc>)
+    .filter(
+      (data) =>
+        (data.createdAtMs ?? 0) > oneHourAgo &&
+        (data.result === "duplicate" || data.result === "bad_number"),
+    )
+    .sort((a, b) => (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0));
   if (failedRecent.length >= 5) return reject("too_many_attempts");
 
   // The same screenshot image can never be submitted twice, by anyone.
@@ -445,6 +446,8 @@ export async function updateSubmissionDetails(args: {
   submissionId: string;
   tokenName: string;
   payoutNumber: string;
+  /** Replacement screenshot (already downscaled by prepareImage). */
+  image?: { dataBase64: string; mimeType: string };
 }): Promise<{ ok: boolean; code: string }> {
   const account = await verifiedAccount(args.accountId, args.accountToken);
   if (!account) return { ok: false, code: "account_required" };
@@ -457,13 +460,114 @@ export async function updateSubmissionDetails(args: {
   if (row.accountId !== account.id || row.status !== "pending") {
     return { ok: false, code: "not_found" };
   }
-  await updateDoc(snap.ref, { tokenName: args.tokenName, payoutNumber: number });
+
+  // A screenshot swapped on the result card goes through the SAME checks
+  // as a fresh submit: size limit, and the duplicate-image check — a
+  // screenshot that was already submitted by anyone is still blocked,
+  // so a card swap can never bypass duplicate protection.
+  let imageHash: string | undefined;
+  let screenshotData: string | undefined;
+  if (args.image) {
+    if (args.image.dataBase64.length > MAX_SCREENSHOT_BASE64) {
+      return { ok: false, code: "image_too_large" };
+    }
+    imageHash = await sha256Hex(base64ToBytes(args.image.dataBase64)).catch(
+      () => "",
+    );
+    if (!imageHash) return { ok: false, code: "save_failed" };
+    if (imageHash !== row.imageHash) {
+      const sameImage = await getDocs(
+        query(
+          collection(db, "submissions"),
+          where("imageHash", "==", imageHash),
+          limit(5),
+        ),
+      );
+      const clash = sameImage.docs.some((d) => d.id !== args.submissionId);
+      if (clash) {
+        await logAttempt({
+          payoutNumber: number,
+          tokenName: args.tokenName,
+          imageHash,
+          coins: Number(row.coins ?? 0),
+          entryDate: String(row.entryDate ?? ""),
+          result: "duplicate",
+        });
+        return { ok: false, code: "duplicate" };
+      }
+    }
+    screenshotData = `data:${args.image.mimeType};base64,${args.image.dataBase64}`;
+  }
+
+  await updateDoc(snap.ref, {
+    tokenName: args.tokenName,
+    payoutNumber: number,
+    ...(imageHash ? { imageHash } : {}),
+    ...(screenshotData ? { screenshotData } : {}),
+  });
   await updateDoc(doc(db, "accounts", account.id), {
     tokenName: args.tokenName,
     payoutNumber: number,
     updatedAt: new Date().toISOString(),
   });
   return { ok: true, code: "ok" };
+}
+
+/**
+ * Public live payment board entry — ONLY what every visitor may see.
+ * No bKash/Nagad number, no WhatsApp number, no screenshot, no real
+ * name. Token Name is the only identifier.
+ */
+export interface PublicBoardEntry {
+  id: string;
+  tokenName: string;
+  coins: number;
+  amountTaka: number;
+  entryDate: string;
+  status: "pending" | "paid";
+  createdAt: string;
+}
+
+/**
+ * Live subscription for the public payment board. The query is
+ * orderBy()-only on purpose: a where() + orderBy() combination needs
+ * a Firestore composite index that does not exist, and Firestore
+ * throws "The query requires an index" — the same bug that broke
+ * submissions. Today's rows are filtered in code instead.
+ */
+export function subscribePublicBoard(
+  onRows: (rows: PublicBoardEntry[]) => void,
+  onError?: (err: unknown) => void,
+): () => void {
+  const db = requireDb();
+  const q = query(
+    collection(db, "submissions"),
+    orderBy("createdAtMs", "desc"),
+    limit(50),
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const today = todayInDhaka();
+      const rows: PublicBoardEntry[] = [];
+      for (const d of snap.docs) {
+        const data = d.data() as Partial<SubmissionDoc>;
+        if (data.entryDate !== today) continue;
+        rows.push({
+          id: d.id,
+          tokenName: String(data.tokenName ?? ""),
+          coins: Number(data.coins ?? 0),
+          amountTaka: Number(data.amountTaka ?? 0),
+          entryDate: String(data.entryDate ?? ""),
+          status: data.status === "paid" ? "paid" : "pending",
+          createdAt: String(data.createdAt ?? ""),
+        });
+        if (rows.length >= 30) break;
+      }
+      onRows(rows);
+    },
+    (err) => onError?.(err),
+  );
 }
 
 export async function listSubmissions(args: {

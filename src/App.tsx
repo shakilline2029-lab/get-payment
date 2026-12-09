@@ -39,7 +39,7 @@ import {
 } from "lucide-react";
 import * as api from "./lib/db";
 import { verifyAdminPin as verifyAdminPinFn } from "./lib/admin";
-import { FIREBASE_CONFIGURED } from "./lib/firebase";
+import { FIREBASE_CONFIGURED, ensureAuth } from "./lib/firebase";
 import type { Submission } from "./lib/db";
 const ADMIN_WHATSAPP = "8801902078035";
 const PROFILE_KEY = "get-payment-profile";
@@ -1174,6 +1174,135 @@ function AdminPanel({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** Dhaka clock time for the public board, e.g. "11:30 AM". */
+function dhakaTime(iso: string): string {
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return "—";
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Dhaka",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).format(new Date(t));
+}
+
+/**
+ * Public live payment board — visible to every visitor on opening the
+ * app, no account needed. Updates live (onSnapshot) when the admin
+ * marks a payment done. PRIVACY: only Token Name, coins, Taka, time
+ * and status are shown — never a bKash/WhatsApp number, screenshot,
+ * or real name.
+ */
+function LivePaymentBoard() {
+  const [rows, setRows] = useState<api.PublicBoardEntry[]>([]);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    if (!FIREBASE_CONFIGURED) return;
+    let unsub: (() => void) | null = null;
+    let alive = true;
+    // Anonymous sign-in first: the published Firestore rules allow
+    // submission reads only to signed-in devices.
+    ensureAuth()
+      .then(() => {
+        if (!alive) return;
+        unsub = api.subscribePublicBoard(
+          (next) => {
+            setRows(next);
+            setFailed(false);
+          },
+          () => {
+            if (alive) setFailed(true);
+          },
+        );
+      })
+      .catch(() => {
+        if (alive) setFailed(true);
+      });
+    return () => {
+      alive = false;
+      unsub?.();
+    };
+  }, []);
+
+  const paidCount = useMemo(
+    () => rows.filter((r) => r.status === "paid").length,
+    [rows],
+  );
+  const pendingCount = rows.length - paidCount;
+
+  return (
+    <section aria-label="লাইভ পেমেন্ট" className="mt-10 lg:mt-16">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="text-lg font-bold">লাইভ পেমেন্ট</h2>
+        <span className="num flex items-center gap-1.5 rounded-full border border-[var(--wa)]/40 bg-[var(--wa)]/10 px-2.5 py-1 text-xs font-bold text-emerald-300">
+          <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--wa)]" />
+          লাইভ
+        </span>
+        {rows.length > 0 && (
+          <span className="num ml-auto flex items-center gap-2 text-sm font-bold text-[var(--dim)]">
+            <span className="text-emerald-300">{bnNum(paidCount)}টি সম্পন্ন</span>
+            <span>·</span>
+            <span className="text-amber-300">{bnNum(pendingCount)}টি পেন্ডিং</span>
+          </span>
+        )}
+      </div>
+
+      {failed ? (
+        <p className="mt-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/80 p-4 text-center font-semibold text-[var(--dim)]">
+          লাইভ বোর্ড লোড হয়নি — একটু পরে আবার দেখুন
+        </p>
+      ) : rows.length === 0 ? (
+        <div className="mt-3 rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)]/60 p-5 text-center sm:p-6">
+          <p className="font-bold">আজকে এখনো কোনো জমা নেই</p>
+          <p className="mt-1 text-sm text-[var(--dim)]">
+            প্রথম জমাটি এলে এখানে লাইভ দেখা যাবে — কার পেমেন্ট সম্পন্ন হয়েছে, কারটা পেন্ডিং আছে
+          </p>
+        </div>
+      ) : (
+        <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+          {rows.map((row) => (
+            <li
+              key={row.id}
+              className="pop-in rounded-2xl border border-[var(--border)] bg-[var(--surface)]/80 p-3.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="min-w-0 truncate font-bold">
+                  {row.tokenName || "—"}
+                </span>
+                {row.status === "paid" ? (
+                  <span className="num flex shrink-0 items-center gap-1 rounded-full bg-[var(--wa)]/15 px-2.5 py-1 text-xs font-bold text-emerald-300">
+                    <BadgeCheck className="h-3.5 w-3.5" />
+                    সম্পন্ন
+                  </span>
+                ) : (
+                  <span className="num flex shrink-0 items-center gap-1 rounded-full bg-amber-400/15 px-2.5 py-1 text-xs font-bold text-amber-300">
+                    <Clock3 className="h-3.5 w-3.5" />
+                    পেন্ডিং
+                  </span>
+                )}
+              </div>
+              <p className="num mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-semibold text-[var(--dim)]">
+                <span className="flex items-center gap-1">
+                  <Coins className="h-4 w-4 text-[var(--gold)]" />
+                  {fmtCoins(row.coins)} কয়েন
+                </span>
+                <span className="accent-text font-bold">
+                  ৳{fmtTaka(row.amountTaka)}
+                </span>
+                <span className="ml-auto flex items-center gap-1">
+                  <Clock3 className="h-3.5 w-3.5" />
+                  {dhakaTime(row.createdAt)}
+                </span>
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 export function App() {
   const [profile, setProfile] = useState<Profile>(loadProfile);
   const [hasAccount, setHasAccount] = useState<boolean>(() =>
@@ -1193,6 +1322,10 @@ export function App() {
   const [stage, setStage] = useState<Stage>("entry");
   const [coinsText, setCoinsText] = useState("");
   const [image, setImage] = useState<PreparedImage | null>(null);
+  /** Replacement screenshot picked on the result card — saved only when
+   *  the user taps Send Payment Request (with the duplicate check). */
+  const [cardImage, setCardImage] = useState<PreparedImage | null>(null);
+  const cardFileInputRef = useRef<HTMLInputElement>(null);
   const [submissionId, setSubmissionId] = useState<string | null>(null);
   const [savedAmount, setSavedAmount] = useState(0);
   const [formError, setFormError] = useState("");
@@ -1351,7 +1484,7 @@ export function App() {
   });
 
   const updateDetails = useMutation({
-    mutationFn: () => {
+    mutationFn: (replacement?: PreparedImage | null) => {
       if (!profile.accountId || !submissionId) throw new Error("not ready");
       return api.updateSubmissionDetails({
         accountId: profile.accountId,
@@ -1359,9 +1492,39 @@ export function App() {
         submissionId,
         tokenName: profile.tokenName.trim(),
         payoutNumber: normalizeNumber(profile.number),
+        image: replacement
+          ? { dataBase64: replacement.dataBase64, mimeType: replacement.mimeType }
+          : undefined,
       });
     },
   });
+
+  /** Screenshot picked on the result card — same re-processing as the
+   *  entry screen (downscale/compress, same size limit). It is only a
+   *  pending replacement until Send Payment Request saves it. */
+  async function handleCardFile(file: File | undefined) {
+    if (!file) return;
+    setFormError("");
+    if (!file.type.startsWith("image/")) {
+      setFormError("শুধু ছবি (স্ক্রিনশট) আপলোড করা যাবে।");
+      return;
+    }
+    try {
+      const prepared = await prepareImage(file);
+      if (prepared.dataBase64.length > MAX_STORED_BASE64) {
+        setFormError("স্ক্রিনশটটা অনেক বড় — ছবিটা ছোট করে (বা ক্রপ করে) আবার দিন।");
+        return;
+      }
+      setCardImage(prepared);
+    } catch {
+      setFormError("এই ছবিটি খোলা যায়নি। JPG বা PNG স্ক্রিনশট দিয়ে আবার চেষ্টা করুন।");
+    }
+  }
+
+  function onCardFileChange(event: ChangeEvent<HTMLInputElement>) {
+    void handleCardFile(event.target.files?.[0]);
+    event.target.value = "";
+  }
 
   function whatsappUrl(): string {
     const message = [
@@ -1469,12 +1632,30 @@ export function App() {
     sendInFlightRef.current = true;
     setSending(true);
     try {
-      const result = await updateDetails.mutateAsync();
+      // Card edits (token name, bKash number, and a replaced screenshot)
+      // save FIRST — WhatsApp opens only after the save succeeds.
+      const result = await updateDetails.mutateAsync(cardImage);
       if (result.ok) {
+        if (cardImage) {
+          setImage(cardImage);
+          setCardImage(null);
+        }
         window.open(url, "_blank", "noopener");
         setStage("sent");
       } else {
-        setFormError("সেভ করা যায়নি। আবার চেষ্টা করুন।");
+        setFormError(
+          result.code === "duplicate"
+            ? "এই স্ক্রিনশটটি ইতিমধ্যে জমা দেওয়া হয়েছে। একই স্ক্রিনশট আবার দিলে পেমেন্ট হবে না."
+            : result.code === "image_too_large"
+              ? "স্ক্রিনশটটা অনেক বড় — ছবিটা ছোট করে (বা ক্রপ করে) আবার দিন।"
+              : result.code === "bad_number"
+                ? "সঠিক ১১ ডিজিটের বিকাশ নম্বর দিন (01 দিয়ে শুরু)।"
+                : "সেভ করা যায়নি। আবার চেষ্টা করুন।",
+        );
+        // A blocked replacement is dropped — the old screenshot stays.
+        if (result.code === "duplicate" || result.code === "image_too_large") {
+          setCardImage(null);
+        }
       }
     } catch {
       setFormError("পাঠানো যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।");
@@ -1488,6 +1669,7 @@ export function App() {
     setStage("entry");
     setCoinsText("");
     setImage(null);
+    setCardImage(null);
     setSubmissionId(null);
     setSavedAmount(0);
     setFormError("");
@@ -1747,6 +1929,14 @@ export function App() {
         </div>
       ) : stage === "card" ? (
         <div>
+          <input
+            ref={cardFileInputRef}
+            type="file"
+            accept="image/*"
+            onChange={onCardFileChange}
+            aria-label="স্ক্রিনশট বদলান"
+            className="hidden"
+          />
           <div className="holo-card pop-in p-5 sm:p-7">
             <div className="relative z-10">
               <div className="flex items-start justify-between gap-3">
@@ -1764,12 +1954,21 @@ export function App() {
                     {fmtCoins(coins)} কয়েন × ৳10 / 1,000
                   </p>
                 </div>
-                {image && (
-                  <img
-                    src={image.previewUrl}
-                    alt="জমা দেওয়া স্ক্রিনশট"
-                    className="h-16 w-10 shrink-0 rounded-lg border border-white/25 object-cover object-top"
-                  />
+                {(image || cardImage) && (
+                  <span className="flex shrink-0 flex-col items-center gap-1">
+                    <img
+                      src={cardImage?.previewUrl ?? image?.previewUrl}
+                      alt="জমা দেওয়া স্ক্রিনশট"
+                      className="h-16 w-10 rounded-lg border border-white/25 object-cover object-top"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => cardFileInputRef.current?.click()}
+                      className="text-[11px] font-bold leading-none text-[var(--accent)] underline-offset-2 hover:underline"
+                    >
+                      {cardImage ? "নতুন ✓ · বদলান" : "বদলান"}
+                    </button>
+                  </span>
                 )}
               </div>
 
@@ -2056,6 +2255,8 @@ export function App() {
             {!hasAccount || editingAccount ? registerForm : mainPanel}
           </div>
         </div>
+
+        <LivePaymentBoard />
 
         <section aria-label="জেনে নিন" className="mt-10 lg:mt-16">
           <h2 className="text-lg font-bold">জেনে নিন</h2>
