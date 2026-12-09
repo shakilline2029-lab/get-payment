@@ -1552,11 +1552,11 @@ export function App() {
   ];
 
   const registerForm = (
-    <section aria-label="অ্যাকাউন্ট তৈরি করুন" className="panel enter-in enter-2 p-5 sm:p-7">
+    <section aria-label="অ্যাকাউন্ট তৈরি করুন" className="panel enter-in enter-2 p-4 sm:p-7">
       <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--accent)]/15">
         <User className="h-7 w-7 text-[var(--accent)]" />
       </span>
-      <h2 className="mt-3 text-2xl font-bold">
+      <h2 className="mt-3 text-xl font-bold sm:text-2xl">
         {editingAccount ? "তথ্য বদলান" : "অ্যাকাউন্ট তৈরি করুন"}
       </h2>
       <p className="mt-1 text-sm text-[var(--dim)]">
@@ -1628,7 +1628,7 @@ export function App() {
         type="button"
         onClick={handleAccountSave}
         disabled={saveAccount.isPending}
-        className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--accent)] px-5 py-4 text-lg font-bold text-[var(--on-accent)] shadow-[0_14px_34px_rgba(0,224,184,0.35)] transition disabled:opacity-60"
+        className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--accent)] px-5 py-3 text-lg font-bold text-[var(--on-accent)] shadow-[0_14px_34px_rgba(0,224,184,0.35)] transition disabled:opacity-60 sm:py-4"
       >
         {saveAccount.isPending ? (
           <Loader2 className="h-6 w-6 animate-spin" />
@@ -1661,7 +1661,7 @@ export function App() {
       />
 
       {stage === "sent" ? (
-        <div className="panel pop-in p-6 text-center sm:p-8">
+        <div className="panel pop-in p-5 text-center sm:p-8">
           <svg viewBox="0 0 52 52" className="mx-auto h-16 w-16" aria-hidden="true">
             <circle cx="26" cy="26" r="24" fill="none" stroke="var(--wa)" strokeWidth="3" />
             <path
@@ -1674,7 +1674,7 @@ export function App() {
               d="M14 27l8 8 16-17"
             />
           </svg>
-          <h2 className="mt-2 text-2xl font-bold">Send Successful ✓</h2>
+          <h2 className="mt-2 text-xl font-bold sm:text-2xl">Send Successful ✓</h2>
           <p className="accent-text mt-1 flex items-center justify-center gap-1.5 text-lg font-bold">
             <Clock3 className="h-5 w-5" />
             রাত ৮টার মধ্যে পেমেন্ট পাবেন
@@ -1702,13 +1702,13 @@ export function App() {
         </div>
       ) : stage === "calculating" ? (
         <div
-          className="panel math-stage overflow-hidden p-6 text-center sm:p-10"
+          className="panel math-stage overflow-hidden p-5 text-center sm:p-10"
           aria-live="polite"
         >
           <p className="math-flip text-sm font-bold text-[var(--dim)]">
             আপনার কয়েন
           </p>
-          <p className="math-flip num mt-1 text-5xl font-bold sm:text-6xl">
+          <p className="math-flip num mt-1 text-4xl font-bold sm:text-6xl">
             {fmtCoins(coins)}
             <span className="ml-2 text-2xl text-[var(--dim)]">কয়েন</span>
           </p>
@@ -1720,7 +1720,7 @@ export function App() {
           </p>
           <div className="math-flip math-flip-3 mt-5">
             <p className="text-sm font-bold text-[var(--dim)]">আপনার প্রাপ্য অ্যামাউন্ট</p>
-            <p className="accent-text amount-glow num text-6xl font-bold leading-tight sm:text-7xl">
+            <p className="accent-text amount-glow num text-5xl font-bold leading-tight sm:text-7xl">
               ৳
               <CountUp
                 value={liveAmount}
@@ -1739,7 +1739,7 @@ export function App() {
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <p className="text-sm font-bold text-[var(--dim)]">প্রাপ্য অ্যামাউন্ট</p>
-                  <p className="accent-text amount-glow num text-5xl font-bold leading-tight sm:text-6xl">
+                  <p className="accent-text amount-glow num text-4xl font-bold leading-tight sm:text-6xl">
                     ৳
                     <CountUp
                       value={savedAmount || liveAmount}
@@ -1832,7 +1832,7 @@ export function App() {
             type="button"
             onClick={() => void handleSendRequest()}
             disabled={sending}
-            className={`pop-in pop-in-2 mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--wa)] px-5 py-4 text-lg font-bold text-white shadow-[0_16px_38px_rgba(34,197,94,0.4)] transition disabled:opacity-70 ${
+            className={`pop-in pop-in-2 mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--wa)] px-5 py-3 text-lg font-bold text-white shadow-[0_16px_38px_rgba(34,197,94,0.4)] sm:py-4 transition disabled:opacity-70 ${
               sending ? "send-glow" : ""
             }`}
           >
@@ -1848,7 +1848,7 @@ export function App() {
           </p>
         </div>
       ) : (
-        <div className="panel p-5 sm:p-7">
+        <div className="panel p-4 sm:p-7">
           <label
             htmlFor="coins-input"
             className="flex items-center gap-1.5 text-sm font-bold text-[var(--dim)]"
@@ -1868,13 +1868,13 @@ export function App() {
             }
             placeholder="যেমন: 17696"
             aria-label="কয়েনের সংখ্যা লিখুন"
-            className="field num mt-1.5 py-4 text-center text-3xl font-bold tracking-wide"
+            className="field num mt-1.5 py-4 text-center text-2xl font-bold tracking-wide sm:text-3xl"
           />
 
           <div className="mt-4 min-h-[92px] text-center" aria-live="polite">
             {coins > 0 ? (
               <>
-                <p key={coinsText} className="digit-pop num text-4xl font-bold sm:text-5xl">
+                <p key={coinsText} className="digit-pop num text-3xl font-bold sm:text-5xl">
                   {fmtCoins(coins)}
                   <span className="ml-2 text-xl text-[var(--dim)]">কয়েন</span>
                 </p>
@@ -1937,7 +1937,7 @@ export function App() {
           <button
             type="button"
             onClick={() => void handleSubmit()}
-            className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--accent)] px-5 py-4 text-lg font-bold text-[var(--on-accent)] shadow-[0_14px_34px_rgba(0,224,184,0.35)] transition active:scale-[0.99]"
+            className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--accent)] px-5 py-3 text-lg font-bold text-[var(--on-accent)] shadow-[0_14px_34px_rgba(0,224,184,0.35)] transition active:scale-[0.99] sm:py-4"
           >
             <Sparkles className="h-6 w-6" />
             জমা দিন
@@ -1981,7 +1981,7 @@ export function App() {
                 <span className="hold-bar absolute bottom-0 left-0 h-1 bg-white/90" />
               )}
             </span>
-            <span className="text-xl font-bold tracking-tight">Get Payment</span>
+            <span className="text-lg font-bold tracking-tight sm:text-xl">Get Payment</span>
           </button>
         </div>
         <p className="enter-in enter-1 num flex items-center gap-2 rounded-full border border-[var(--border)] bg-black/25 px-3.5 py-1.5 text-sm font-bold">
@@ -1990,7 +1990,7 @@ export function App() {
         </p>
       </header>
 
-      <main className="relative mx-auto w-full max-w-6xl px-4 pb-14 sm:px-6">
+      <main className="relative mx-auto w-full max-w-6xl px-4 pb-10 sm:px-6 sm:pb-14">
         {!FIREBASE_CONFIGURED && (
           <p className="mt-4 rounded-2xl border border-amber-400/50 bg-amber-500/10 px-4 py-3 text-center font-bold text-amber-200">
             Firebase সেটআপ হয়নি — Vercel-এ VITE_FIREBASE_* এনভায়রনমেন্ট
@@ -1998,7 +1998,7 @@ export function App() {
           </p>
         )}
         {/* Mobile: core flow first. Desktop: split hero + panel design. */}
-        <div className="mt-2 grid items-start gap-8 lg:mt-8 lg:grid-cols-[1.05fr_1fr] lg:gap-12">
+        <div className="mt-2 grid items-start gap-5 lg:mt-8 lg:grid-cols-[1.05fr_1fr] lg:gap-12">
           <div className="hidden lg:block">
             <div className="enter-in enter-1 relative pt-6">
               <div className="relative mb-8 h-28 w-28" aria-hidden="true">
@@ -2007,14 +2007,14 @@ export function App() {
                 </span>
                 <span className="orbit absolute left-1/2 top-1/2 -ml-2.5 -mt-2.5 h-5 w-5 rounded-full bg-[var(--cyan)] shadow-[0_0_18px_rgba(34,211,238,0.9)]" />
               </div>
-              <h1 className="text-5xl font-bold leading-[1.15]">
+              <h1 className="text-4xl font-bold leading-[1.15] sm:text-5xl">
                 কয়েন লিখুন,
                 <br />
                 স্ক্রিনশট দিন,
                 <br />
                 <span className="accent-text amount-glow">রাত ৮টায় টাকা নিন</span>
               </h1>
-              <p className="mt-4 max-w-md text-lg text-[var(--dim)]">
+              <p className="mt-4 max-w-md text-base text-[var(--dim)] sm:text-lg">
                 কত কয়েন করেছেন নিজে লিখুন, History স্ক্রিনশটটা জমা দিন।
                 প্রাপ্য টাকা সঙ্গে সঙ্গে হিসাব হয়ে কার্ডে দেখা যাবে।
               </p>
