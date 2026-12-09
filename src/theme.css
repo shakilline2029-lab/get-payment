@@ -115,6 +115,19 @@ body {
   box-shadow: 0 0 0 3px rgba(0, 224, 184, 0.22);
 }
 
+/* Compact registration inputs (mobile only — sm: sizes unchanged). */
+.field-compact {
+  padding: 0.55rem 0.9rem;
+  font-size: 0.98rem;
+}
+
+/* Flying bird logo: gentle bob + tilt, always looks like it is flying. */
+@keyframes logo-fly {
+  0%, 100% { transform: translateY(0) rotate(-1.5deg); }
+  50% { transform: translateY(-4px) rotate(1.5deg); }
+}
+.logo-fly { animation: logo-fly 2.4s ease-in-out infinite; }
+
 /* Fast futuristic entry: rise + unblur + slight 3D tilt, staggered. */
 @keyframes enter-in {
   from { opacity: 0; transform: translateY(26px) rotateX(10deg) scale(0.97); filter: blur(6px); }

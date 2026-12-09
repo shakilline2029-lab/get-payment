@@ -1553,17 +1553,17 @@ export function App() {
 
   const registerForm = (
     <section aria-label="অ্যাকাউন্ট তৈরি করুন" className="panel enter-in enter-2 p-4 sm:p-7">
-      <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--accent)]/15">
-        <User className="h-7 w-7 text-[var(--accent)]" />
+      <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--accent)]/15 sm:h-14 sm:w-14">
+        <User className="h-6 w-6 text-[var(--accent)] sm:h-7 sm:w-7" />
       </span>
-      <h2 className="mt-3 text-xl font-bold sm:text-2xl">
+      <h2 className="mt-2 text-lg font-bold sm:text-2xl">
         {editingAccount ? "তথ্য বদলান" : "অ্যাকাউন্ট তৈরি করুন"}
       </h2>
-      <p className="mt-1 text-sm text-[var(--dim)]">
+      <p className="mt-0.5 text-xs text-[var(--dim)] sm:text-sm">
         এই তথ্যগুলো একবারই দিতে হবে, অ্যাকাউন্টে সেভ থাকবে।
       </p>
 
-      <label htmlFor="account-name" className="mt-5 block text-sm font-bold text-[var(--dim)]">
+      <label htmlFor="account-name" className="mt-4 block text-xs font-bold text-[var(--dim)] sm:text-sm">
         আপনার নাম
       </label>
       <input
@@ -1573,10 +1573,10 @@ export function App() {
         onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
         placeholder="যেমন: রহিম উদ্দিন"
         autoComplete="name"
-        className="field mt-1"
+        className="field field-compact mt-1"
       />
 
-      <label htmlFor="account-token" className="mt-4 block text-sm font-bold text-[var(--dim)]">
+      <label htmlFor="account-token" className="mt-3 block text-xs font-bold text-[var(--dim)] sm:mt-4 sm:text-sm">
         টোকেন নেম
       </label>
       <input
@@ -1586,10 +1586,10 @@ export function App() {
         onChange={(e) => setDraft((d) => ({ ...d, tokenName: e.target.value }))}
         placeholder="টোকেন নেম / টোকেন ইউজারনেম"
         autoComplete="off"
-        className="field mt-1"
+        className="field field-compact mt-1"
       />
 
-      <label htmlFor="account-number" className="mt-4 block text-sm font-bold text-[var(--dim)]">
+      <label htmlFor="account-number" className="mt-3 block text-xs font-bold text-[var(--dim)] sm:mt-4 sm:text-sm">
         বিকাশ নম্বর
       </label>
       <input
@@ -1600,10 +1600,10 @@ export function App() {
         placeholder="01XXXXXXXXX"
         inputMode="tel"
         autoComplete="tel"
-        className="field num mt-1 tracking-wider"
+        className="field field-compact num mt-1 tracking-wider"
       />
 
-      <label htmlFor="account-whatsapp" className="mt-4 block text-sm font-bold text-[var(--dim)]">
+      <label htmlFor="account-whatsapp" className="mt-3 block text-xs font-bold text-[var(--dim)] sm:mt-4 sm:text-sm">
         হোয়াটসঅ্যাপ নম্বর
       </label>
       <input
@@ -1616,11 +1616,11 @@ export function App() {
         placeholder="01XXXXXXXXX"
         inputMode="tel"
         autoComplete="tel"
-        className="field num mt-1 tracking-wider"
+        className="field field-compact num mt-1 tracking-wider"
       />
 
       {accountError && (
-        <p className="pop-in mt-4 rounded-xl border border-[var(--danger)]/50 bg-[var(--danger)]/10 px-4 py-3 font-semibold text-rose-200">
+        <p className="pop-in mt-3 rounded-xl border border-[var(--danger)]/50 bg-[var(--danger)]/10 px-4 py-3 font-semibold text-rose-200">
           {accountError}
         </p>
       )}
@@ -1628,12 +1628,12 @@ export function App() {
         type="button"
         onClick={handleAccountSave}
         disabled={saveAccount.isPending}
-        className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--accent)] px-5 py-3 text-lg font-bold text-[var(--on-accent)] shadow-[0_14px_34px_rgba(0,224,184,0.35)] transition disabled:opacity-60 sm:py-4"
+        className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--accent)] px-5 py-2.5 text-base font-bold text-[var(--on-accent)] shadow-[0_14px_34px_rgba(0,224,184,0.35)] transition disabled:opacity-60 sm:py-4 sm:text-lg"
       >
         {saveAccount.isPending ? (
-          <Loader2 className="h-6 w-6 animate-spin" />
+          <Loader2 className="h-5 w-5 animate-spin sm:h-6 sm:w-6" />
         ) : (
-          <Check className="h-6 w-6" />
+          <Check className="h-5 w-5 sm:h-6 sm:w-6" />
         )}
         {editingAccount ? "সেভ করুন" : "অ্যাকাউন্ট তৈরি করুন"}
       </button>
@@ -1959,8 +1959,8 @@ export function App() {
   return (
     <div className="bg-scene bg-grid min-h-screen">
 
-      <header className="relative mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 pt-4 sm:px-6">
-        <div className="enter-in py-3">
+      <header className="relative mx-auto flex w-full max-w-6xl items-center justify-between gap-2 px-3 pt-3 sm:gap-3 sm:px-6 sm:pt-4">
+        <div className="enter-in py-2 sm:py-3">
           <button
             type="button"
             aria-label="Get Payment"
@@ -1969,24 +1969,24 @@ export function App() {
             onPointerLeave={cancelLogoHold}
             onPointerCancel={cancelLogoHold}
             onContextMenu={(e) => e.preventDefault()}
-            className="flex select-none items-center gap-2.5 rounded-2xl [-webkit-touch-callout:none]"
+            className="flex select-none items-center gap-2 rounded-2xl [-webkit-touch-callout:none] sm:gap-2.5"
           >
             <span
-              className={`relative flex h-11 w-11 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br from-[var(--accent)] to-[var(--accent-2)] shadow-[0_10px_26px_rgba(0,224,184,0.4)] transition-transform duration-300 ${
+              className={`relative h-10 w-10 overflow-hidden rounded-2xl shadow-[0_10px_26px_rgba(0,224,184,0.4)] transition-transform duration-300 sm:h-12 sm:w-12 ${
                 holdingLogo ? "scale-110" : ""
               }`}
             >
-              <Coins className="coin-float h-6 w-6 text-[#ffe9a8]" />
+              <img src="/logo-bird.webp" alt="Get Payment" draggable={false} className="logo-fly h-full w-full object-cover" />
               {holdingLogo && (
                 <span className="hold-bar absolute bottom-0 left-0 h-1 bg-white/90" />
               )}
             </span>
-            <span className="text-lg font-bold tracking-tight sm:text-xl">Get Payment</span>
+            <span className="whitespace-nowrap text-base font-bold tracking-tight sm:text-xl">Get Payment</span>
           </button>
         </div>
-        <p className="enter-in enter-1 num flex items-center gap-2 rounded-full border border-[var(--border)] bg-black/25 px-3.5 py-1.5 text-sm font-bold">
+        <p className="enter-in enter-1 num flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border)] bg-black/25 px-2.5 py-1.5 text-xs font-bold sm:gap-2 sm:px-3.5 sm:text-sm">
           <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--wa)]" />
-          1,000 কয়েন = ৳10
+          1000 কয়েন / ৳10
         </p>
       </header>
 
