@@ -5,6 +5,7 @@ import {
   useState,
   type ChangeEvent,
   type DragEvent,
+  type PointerEvent,
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -1486,7 +1487,12 @@ export function App() {
   }
 
   /** Secret admin entry: press and hold the logo until the lock appears. */
-  function startLogoHold() {
+  function startLogoHold(e: PointerEvent<HTMLButtonElement>) {
+    try {
+      (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    } catch {
+      // Pointer capture is a nicety only.
+    }
     cancelLogoHold();
     setHoldingLogo(true);
     holdTimerRef.current = window.setTimeout(() => {
@@ -1966,10 +1972,10 @@ export function App() {
             aria-label="Get Payment"
             onPointerDown={startLogoHold}
             onPointerUp={cancelLogoHold}
-            onPointerLeave={cancelLogoHold}
+            onLostPointerCapture={cancelLogoHold}
             onPointerCancel={cancelLogoHold}
             onContextMenu={(e) => e.preventDefault()}
-            className="flex select-none items-center gap-2 rounded-2xl [-webkit-touch-callout:none] sm:gap-2.5"
+            className="touch-none flex select-none items-center gap-2 rounded-2xl [-webkit-touch-callout:none] sm:gap-2.5"
           >
             <span
               className={`relative h-10 w-10 overflow-hidden rounded-2xl shadow-[0_10px_26px_rgba(0,224,184,0.4)] transition-transform duration-300 sm:h-12 sm:w-12 ${
