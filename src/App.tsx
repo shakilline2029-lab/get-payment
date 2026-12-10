@@ -42,6 +42,7 @@ import { verifyAdminPin as verifyAdminPinFn } from "./lib/admin";
 import { FIREBASE_CONFIGURED, ensureAuth } from "./lib/firebase";
 import type { Submission } from "./lib/db";
 import { submitWindow } from "./lib/util";
+import { BirdLogo } from "./components/BirdLogo";
 const ADMIN_WHATSAPP = "8801902078035";
 const PROFILE_KEY = "get-payment-profile";
 
@@ -2230,7 +2231,7 @@ export function App() {
                 holdingLogo ? "scale-110" : ""
               }`}
             >
-              <img src="/logo-bird.webp" alt="Get Payment" draggable={false} className="logo-fly h-full w-full object-cover" />
+              <BirdLogo className="logo-fly h-full w-full" />
               {holdingLogo && (
                 <span className="hold-bar absolute bottom-0 left-0 h-1 bg-white/90" />
               )}
