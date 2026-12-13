@@ -750,6 +750,18 @@ export async function getTokenDirectory(args: {
   return { names: cleanDirectoryNames(Array.isArray(raw) ? raw : []) };
 }
 
+/**
+ * Token names for user-side suggestions — typing just the number
+ * (e.g. "5") suggests the full name (e.g. "Salmon-5"), so users
+ * never have to type the whole token name. Names only, no values.
+ */
+export async function listTokenNames(): Promise<{ names: string[] }> {
+  const snap = await getDoc(doc(requireDb(), "settings", "tokenDirectory"));
+  if (!snap.exists()) return { names: [] };
+  const raw = snap.data().names;
+  return { names: cleanDirectoryNames(Array.isArray(raw) ? raw : []) };
+}
+
 export async function saveTokenDirectory(args: {
   pin: string;
   names: string[];
