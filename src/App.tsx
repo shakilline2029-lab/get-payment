@@ -2249,15 +2249,26 @@ export function App() {
    * system voice installed.
    */
   const guideAudioRef = useRef<HTMLAudioElement | null>(null);
+  const guideAudioSrcRef = useRef<string>("");
   function speakGuide(audioSrc: string) {
     if (guideMuted) return;
+    // Already playing this line (started in the click handler).
+    if (
+      guideAudioSrcRef.current === audioSrc &&
+      guideAudioRef.current &&
+      !guideAudioRef.current.paused
+    ) {
+      return;
+    }
     try {
       guideAudioRef.current?.pause();
       const audio = new Audio(audioSrc);
       audio.volume = 1;
+      audio.preload = "auto";
       guideAudioRef.current = audio;
+      guideAudioSrcRef.current = audioSrc;
       void audio.play().catch(() => {
-        // Captions still guide the user if audio is blocked.
+        guideAudioSrcRef.current = "";
       });
     } catch {
       // Captions still guide the user if audio is unavailable.
@@ -2268,6 +2279,7 @@ export function App() {
     try {
       guideAudioRef.current?.pause();
       guideAudioRef.current = null;
+      guideAudioSrcRef.current = "";
     } catch {
       // Nothing to stop.
     }
@@ -2378,11 +2390,44 @@ export function App() {
     else setGuideStep(guideStep + 1);
   }
 
-  function openGuide(mode: "entry" | "card", purpose: typeof guidePurpose) {
+  function openGuide(
+    mode: "entry" | "card",
+    purpose: typeof guidePurpose,
+  ) {
+    setGuideMuted(false);
     setGuideMode(mode);
     setGuidePurpose(purpose);
     setGuideStep(0);
+    // Start the voice right inside the click so the browser
+    // allows the sound on every phone.
+    const firstAudio =
+      mode === "entry"
+        ? "/guide/guide-match.mp3"
+        : remainingTokens.length > 0
+          ? "/guide/guide-another.mp3"
+          : "/guide/guide-send.mp3";
+    guideAudioSrcRef.current = "";
+    const audio = new Audio(firstAudio);
+    audio.volume = 1;
+    audio.preload = "auto";
+    guideAudioRef.current = audio;
+    guideAudioSrcRef.current = firstAudio;
+    void audio.play().catch(() => {
+      guideAudioSrcRef.current = "";
+    });
   }
+
+  /** Big, easy-to-find voice guide button. */
+  const guideButton = (mode: "entry") => (
+    <button
+      type="button"
+      onClick={() => openGuide(mode, "replay")}
+      className="pop-in mt-3 flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-[var(--gold)]/70 bg-[var(--gold)]/12 px-4 py-3 text-base font-bold text-[var(--gold)] shadow-[0_10px_30px_rgba(255,201,60,0.18)] transition active:scale-[0.99]"
+    >
+      <Volume2 className="h-5 w-5 shrink-0" />
+      ভয়েস গাইড শুনুন — এক মিনিটে শিখে নিন
+    </button>
+  );
 
   /** Save first (screenshot + manual coins), play the 3D math reveal,
    *  then show the futuristic card. */
@@ -2851,6 +2896,7 @@ export function App() {
       )}
       <button
         type="button"
+        id="guide-create-account"
         onClick={handleAccountSave}
         disabled={saveAccount.isPending}
         className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--accent)] px-5 py-2.5 text-base font-bold text-[var(--on-accent)] shadow-[0_14px_34px_rgba(0,224,184,0.35)] transition disabled:opacity-60 sm:py-4 sm:text-lg"
@@ -3191,6 +3237,8 @@ export function App() {
               </button>
             </div>
           )}
+
+          <div className="mb-4">{guideButton("entry")}</div>
 
           {/* Token selector — only when the user holds more than one
               token. A single-token user never sees a select option. */}
