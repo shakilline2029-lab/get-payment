@@ -290,6 +290,53 @@ body {
   to { transform: scale(1); }
 }
 
+/* Voice guide spotlight: the option being spoken about glows with an
+   animated gradient ring while the rest of the page dims away. */
+.guide-ring {
+  border: 2.5px solid var(--accent);
+  box-shadow:
+    0 0 0 9999px rgba(3, 6, 20, 0.74),
+    0 0 0 4px rgba(0, 224, 184, 0.25),
+    0 0 34px rgba(0, 224, 184, 0.85),
+    0 0 90px rgba(34, 211, 238, 0.45),
+    inset 0 0 24px rgba(0, 224, 184, 0.18);
+  animation: guide-ring-pulse 1.5s ease-in-out infinite;
+  transition: top 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.1),
+    left 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.1),
+    width 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.1),
+    height 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.1);
+}
+@keyframes guide-ring-pulse {
+  0%, 100% {
+    border-color: var(--accent);
+    box-shadow:
+      0 0 0 9999px rgba(3, 6, 20, 0.74),
+      0 0 0 3px rgba(0, 224, 184, 0.3),
+      0 0 26px rgba(0, 224, 184, 0.7),
+      0 0 70px rgba(34, 211, 238, 0.35),
+      inset 0 0 18px rgba(0, 224, 184, 0.14);
+  }
+  50% {
+    border-color: var(--gold);
+    box-shadow:
+      0 0 0 9999px rgba(3, 6, 20, 0.74),
+      0 0 0 7px rgba(255, 201, 60, 0.22),
+      0 0 44px rgba(255, 201, 60, 0.85),
+      0 0 110px rgba(0, 224, 184, 0.5),
+      inset 0 0 28px rgba(255, 201, 60, 0.16);
+  }
+}
+.guide-caption {
+  animation: pop-in 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
+}
+.guide-mic {
+  animation: guide-mic-pulse 1.6s ease-in-out infinite;
+}
+@keyframes guide-mic-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(0, 224, 184, 0.5); }
+  50% { box-shadow: 0 0 0 10px rgba(0, 224, 184, 0); }
+}
+
 /* Wrong admin PIN: the lock card shakes. */
 @keyframes shake {
   0%, 100% { transform: translateX(0); }
@@ -316,7 +363,7 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .enter-in, .pop-in, .digit-pop, .math-flip, .amount-glow,
   .coin-float, .orbit, .ring-pulse, .send-glow, .check-draw,
-  .bullet-in, .shimmer-line, .holo-card::after, .shake, .countdown-pill, .token-chip-selected {
+  .bullet-in, .shimmer-line, .holo-card::after, .shake, .countdown-pill, .token-chip-selected, .guide-ring, .guide-mic {
     animation: none;
   }
 }
