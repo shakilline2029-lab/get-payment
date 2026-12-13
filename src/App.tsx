@@ -1848,6 +1848,24 @@ export function App() {
     top: number; left: number; width: number; height: number;
   } | null>(null);
   const guideAudioRef = useRef<HTMLAudioElement | null>(null);
+  const guideCacheRef = useRef<Map<string, HTMLAudioElement>>(new Map());
+  // Preload every guide clip at page open so the voice starts
+  // instantly with the guideline, with no loading delay.
+  useEffect(() => {
+    for (const src of [
+      "/guide/guide-coins.mp3",
+      "/guide/guide-screenshot.mp3",
+      "/guide/guide-match.mp3",
+      "/guide/guide-submit.mp3",
+      "/guide/guide-another.mp3",
+      "/guide/guide-send.mp3",
+    ]) {
+      const a = new Audio(src);
+      a.preload = "auto";
+      a.load();
+      guideCacheRef.current.set(src, a);
+    }
+  }, []);
   const guidePlayedRef = useRef<Set<string>>(new Set());
   /** Line waiting for the browser to allow sound (first tap unlocks). */
   const guidePendingRef = useRef<{ key: string; src: string } | null>(null);
@@ -2305,9 +2323,10 @@ export function App() {
     guidePlayedRef.current.add(key);
     try {
       guideAudioRef.current?.pause();
-      const audio = new Audio(src);
+      const audio = guideCacheRef.current.get(src) ?? new Audio(src);
       audio.volume = 1;
-      audio.preload = "auto";
+      audio.muted = false;
+      try { audio.currentTime = 0; } catch { /* not loaded yet */ }
       guideAudioRef.current = audio;
       void audio.play().catch(() => {
         // Browser blocked sound until the user taps somewhere.
