@@ -2323,13 +2323,8 @@ export function App() {
         }
         return;
       }
-      setGuideTarget(
-        multiToken && coins <= 0
-          ? "token-selector"
-          : coins <= 0
-            ? "coins"
-            : "screenshot",
-      );
+      // The guideline starts from the coin submission itself.
+      setGuideTarget(coins <= 0 ? "coins" : "screenshot");
       return;
     }
     if (stage === "card") {
