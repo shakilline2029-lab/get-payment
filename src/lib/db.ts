@@ -21,7 +21,8 @@
 //  - the same screenshot image (SHA-256 of its bytes) can never be
 //    submitted twice, by anyone;
 //  - the same entry (same day + same coin count) is blocked for the same
-//    account, token name, or bKash number;
+//    token name — one user may hold many tokens, and the same coin
+//    count under a different token of theirs is a separate submission;
 //  - 5 failed attempts (duplicate / bad number) within an hour for one
 //    number blocks further tries with `too_many_attempts`;
 //  - every submit attempt is logged in `attempts` so cheating patterns
@@ -71,10 +72,31 @@ import {
 export interface Account {
   id: string;
   name: string;
+  /** Primary (first) token — kept for older records and displays. */
   tokenName: string;
+  /** Every token this user owns. One user may hold many tokens and
+   *  submits coins + a screenshot per token. Always at least one. */
+  tokenNames: string[];
   whatsappNumber: string;
   payoutMethod: "bkash";
   payoutNumber: string;
+}
+
+/** Trim, drop empties, de-duplicate (case-insensitive), cap the list. */
+export function cleanTokenNames(raw: unknown): string[] {
+  const list = Array.isArray(raw) ? raw : [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of list) {
+    const name = String(item ?? "").trim().slice(0, 60);
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(name);
+    if (out.length >= 20) break;
+  }
+  return out;
 }
 
 export interface Submission {
@@ -139,10 +161,17 @@ interface AttemptDoc {
 const MAX_SCREENSHOT_BASE64 = 700_000; // ~525 KB of image data; keeps the doc under Firestore's 1 MiB limit.
 
 function toAccount(id: string, data: Record<string, unknown>): Account {
+  // Older accounts hold a single tokenName; newer ones hold tokenNames[].
+  const tokenNames = cleanTokenNames(
+    Array.isArray(data.tokenNames) && data.tokenNames.length > 0
+      ? data.tokenNames
+      : [data.tokenName],
+  );
   return {
     id,
     name: String(data.name ?? ""),
-    tokenName: String(data.tokenName ?? ""),
+    tokenName: tokenNames[0] ?? "",
+    tokenNames,
     whatsappNumber: String(data.whatsappNumber ?? ""),
     payoutMethod: "bkash",
     payoutNumber: String(data.payoutNumber ?? ""),
@@ -251,7 +280,7 @@ export async function saveAccount(args: {
   accountId?: string;
   accountToken?: string;
   name: string;
-  tokenName: string;
+  tokenNames: string[];
   payoutNumber: string;
   whatsappNumber: string;
 }): Promise<{
@@ -262,6 +291,10 @@ export async function saveAccount(args: {
 }> {
   const number = normalizeNumber(args.payoutNumber);
   const whatsapp = normalizeNumber(args.whatsappNumber);
+  const tokenNames = cleanTokenNames(args.tokenNames);
+  if (tokenNames.length === 0) {
+    return { ok: false, code: "bad_token", account: null, accountToken: "" };
+  }
   if (!isBdMobile(number)) {
     return { ok: false, code: "bad_number", account: null, accountToken: "" };
   }
@@ -272,7 +305,8 @@ export async function saveAccount(args: {
   const uid = await ensureAuth();
   const values = {
     name: args.name,
-    tokenName: args.tokenName,
+    tokenName: tokenNames[0] ?? "",
+    tokenNames,
     whatsappNumber: whatsapp,
     payoutMethod: "bkash",
     payoutNumber: number,
@@ -399,17 +433,27 @@ export async function submitRequest(args: {
     ),
   );
   const todaysSameCoins = todays.docs.map((d) => d.data() as Partial<SubmissionDoc>);
+  // Duplicate = the SAME token submitting the same coin count again
+  // today. One user may hold many tokens, so the same coin count under
+  // a DIFFERENT token of the same account / bKash number is a genuine
+  // separate submission, not a duplicate — each token has its own
+  // screenshot, and the identical-screenshot check above still blocks
+  // reusing one image across tokens.
   const isDupe = todaysSameCoins.some(
-    (r) =>
-      r.accountId === account.id ||
-      r.payoutNumber === number ||
-      (r.tokenName ?? "").toLowerCase() === args.tokenName.toLowerCase(),
+    (r) => (r.tokenName ?? "").toLowerCase() === args.tokenName.toLowerCase(),
   );
   if (isDupe) return reject("duplicate");
   const flag = todaysSameCoins.length > 0 ? "same_coins_other_user" : "";
 
+  // Keep the submitted token on the account's token list.
+  const tokenNames = account.tokenNames.some(
+    (t) => t.toLowerCase() === args.tokenName.toLowerCase(),
+  )
+    ? account.tokenNames
+    : cleanTokenNames([...account.tokenNames, args.tokenName]);
   await updateDoc(doc(db, "accounts", account.id), {
-    tokenName: args.tokenName,
+    tokenName: tokenNames[0] ?? args.tokenName,
+    tokenNames,
     payoutMethod: "bkash",
     payoutNumber: number,
     updatedAt: new Date().toISOString(),
@@ -509,8 +553,18 @@ export async function updateSubmissionDetails(args: {
     ...(imageHash ? { imageHash } : {}),
     ...(screenshotData ? { screenshotData } : {}),
   });
+  // A renamed token is renamed in the account's token list too; the
+  // user's other tokens stay untouched.
+  const oldToken = String(row.tokenName ?? "");
+  const tokenNames = cleanTokenNames(
+    account.tokenNames.map((t) =>
+      t.toLowerCase() === oldToken.toLowerCase() ? args.tokenName : t,
+    ),
+  );
   await updateDoc(doc(db, "accounts", account.id), {
-    tokenName: args.tokenName,
+    tokenName: tokenNames[0] ?? args.tokenName,
+    tokenNames:
+      tokenNames.length > 0 ? tokenNames : cleanTokenNames([args.tokenName]),
     payoutNumber: number,
     updatedAt: new Date().toISOString(),
   });
@@ -547,7 +601,7 @@ export function subscribePublicBoard(
   const q = query(
     collection(db, "submissions"),
     orderBy("createdAtMs", "desc"),
-    limit(50),
+    limit(120),
   );
   return onSnapshot(
     q,
@@ -566,7 +620,7 @@ export function subscribePublicBoard(
           status: data.status === "paid" ? "paid" : "pending",
           createdAt: String(data.createdAt ?? ""),
         });
-        if (rows.length >= 30) break;
+        if (rows.length >= 60) break;
       }
       onRows(rows);
     },
