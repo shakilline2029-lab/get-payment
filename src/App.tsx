@@ -322,6 +322,108 @@ function CountUp({
   return <span className="num">{format(shown)}</span>;
 }
 
+/** Bengali digits to English, so typing ৫ finds Salmon-5. */
+function normalizeDigits(text: string): string {
+  return text.replace(/[০-৯]/g, (d) => String("০১২৩৪৫৬৭৮৯".indexOf(d)));
+}
+
+/**
+ * Token name suggestions from the verified directory. Typing just
+ * the number ("5", "৬", "7") suggests the full name ("Salmon-5"),
+ * so the user only taps instead of typing the whole name.
+ */
+function tokenSuggestions(names: string[], query: string): string[] {
+  const q = normalizeDigits(query.trim()).toLowerCase();
+  if (!q) return [];
+  const digitsOnly = /^\d+$/.test(q);
+  const scored: { name: string; score: number }[] = [];
+  for (const name of names) {
+    const lower = name.toLowerCase();
+    if (lower === q) continue;
+    const trailing = lower.match(/(\d+)$/)?.[1] ?? "";
+    let score = -1;
+    if (digitsOnly && trailing === q) score = 0;
+    else if (digitsOnly && trailing.startsWith(q)) score = 1;
+    else if (lower.startsWith(q)) score = 2;
+    else if (lower.includes(q)) score = 3;
+    if (score >= 0) scored.push({ name, score });
+  }
+  return scored
+    .sort(
+      (a, b) =>
+        a.score - b.score ||
+        a.name.localeCompare(b.name, undefined, { numeric: true }),
+    )
+    .slice(0, 6)
+    .map((x) => x.name);
+}
+
+/** Token name input with tap-to-fill suggestions (number-only typing). */
+function TokenNameField({
+  id,
+  value,
+  onChange,
+  onEnter,
+  placeholder,
+  className,
+  names,
+  autoFocus,
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  onEnter?: () => void;
+  placeholder: string;
+  className: string;
+  names: string[];
+  autoFocus?: boolean;
+}) {
+  const [focused, setFocused] = useState(false);
+  const suggestions = focused ? tokenSuggestions(names, value) : [];
+  return (
+    <span className="relative min-w-0 flex-1">
+      <input
+        id={id}
+        name="tokenName"
+        maxLength={60}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onFocus={() => setFocused(true)}
+        onBlur={() => window.setTimeout(() => setFocused(false), 150)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && onEnter) onEnter();
+        }}
+        placeholder={placeholder}
+        autoComplete="off"
+        autoFocus={autoFocus}
+        className={className}
+      />
+      {suggestions.length > 0 && (
+        <span className="pop-in absolute inset-x-0 top-full z-30 mt-1.5 block overflow-hidden rounded-2xl border border-[var(--accent)]/50 bg-[#0b1233] shadow-[0_18px_44px_rgba(0,0,0,0.55)]">
+          {suggestions.map((name) => (
+            <button
+              key={name}
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                onChange(name);
+                setFocused(false);
+              }}
+              className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left font-bold transition hover:bg-[var(--accent)]/15"
+            >
+              <KeyRound className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+              {name}
+              <span className="ml-auto text-xs font-semibold text-[var(--dim)]">
+                ট্যাপ করুন
+              </span>
+            </button>
+          ))}
+        </span>
+      )}
+    </span>
+  );
+}
+
 function AdminPanel({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient();
   const [copied, setCopied] = useState<string>("");
@@ -452,10 +554,15 @@ function AdminPanel({ onClose }: { onClose: () => void }) {
       setDirectoryError("সেভ করা যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।"),
   });
   const visibleDirectory = useMemo(() => {
-    const q = tokenSearch.trim().toLowerCase();
-    return q
-      ? directoryNames.filter((n) => n.toLowerCase().includes(q))
-      : directoryNames;
+    const q = normalizeDigits(tokenSearch.trim()).toLowerCase();
+    if (!q) return directoryNames;
+    // Typing just the number ("5", "৬") finds Salmon-5 first.
+    const suggested = tokenSuggestions(directoryNames, q);
+    const rest = directoryNames.filter(
+      (n) =>
+        !suggested.includes(n) && n.toLowerCase().includes(q),
+    );
+    return [...suggested, ...rest];
   }, [directoryNames, tokenSearch]);
 
   function addDirectoryName() {
@@ -819,7 +926,7 @@ function AdminPanel({ onClose }: { onClose: () => void }) {
                   type="search"
                   value={tokenSearch}
                   onChange={(e) => setTokenSearch(e.target.value)}
-                  placeholder="টোকেনের নাম খুঁজুন"
+                  placeholder="শুধু সংখ্যা লিখলেই হবে — যেমন ৫ লিখলে Salmon-5"
                   aria-label="টোকেনের নাম খুঁজুন"
                   className="field pl-11"
                 />
@@ -1709,6 +1816,23 @@ export function App() {
     loadBatch(loadProfile().accountId),
   );
   const [addingToken, setAddingToken] = useState(false);
+  /** Verified token names for number-only suggestions. */
+  const [directoryNames, setDirectoryNames] = useState<string[]>([]);
+  useEffect(() => {
+    if (!FIREBASE_CONFIGURED) return;
+    let alive = true;
+    ensureAuth()
+      .then(() => api.listTokenNames())
+      .then(({ names }) => {
+        if (alive) setDirectoryNames(names);
+      })
+      .catch(() => {
+        // Suggestions are a comfort feature; typing still works.
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
   /** In-site voice guide: spoken line + live highlight on the option. */
   const [guideMode, setGuideMode] = useState<"entry" | "card">("entry");
   const [guidePurpose, setGuidePurpose] = useState<
@@ -2550,19 +2674,15 @@ export function App() {
         নতুন টোকেনের নাম লিখুন
       </label>
       <div className="mt-2 flex gap-2">
-        <input
+        <TokenNameField
           id="new-token"
-          name="newToken"
-          maxLength={60}
           value={newTokenText}
-          onChange={(e) => setNewTokenText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") void handleAddToken();
-          }}
-          placeholder="টোকেন নেম / টোকেন ইউজারনেম"
-          autoComplete="off"
+          onChange={setNewTokenText}
+          onEnter={() => void handleAddToken()}
+          placeholder="শুধু সংখ্যা লিখুন — যেমন ৫"
+          className="field w-full"
+          names={directoryNames}
           autoFocus
-          className="field min-w-0 flex-1"
         />
         <button
           type="button"
@@ -2636,7 +2756,7 @@ export function App() {
           টোকেন নেম{draft.tokens.length > 1 ? ` (${bnNum(draft.tokens.length)}টি)` : ""}
         </label>
         <span className="text-[11px] font-semibold text-[var(--dim)]">
-          একাধিক টোকেন থাকলে সবগুলো যোগ করুন
+          শুধু সংখ্যা লিখলেই নাম আসবে
         </span>
       </span>
       <div className="mt-1 space-y-2">
@@ -2645,19 +2765,18 @@ export function App() {
             <span className="num flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent)]/15 text-sm font-bold text-[var(--accent)]">
               {bnNum(i + 1)}
             </span>
-            <input
+            <TokenNameField
               id={`account-token-${i}`}
-              name="tokenName" maxLength={60}
               value={token}
-              onChange={(e) =>
+              onChange={(value) =>
                 setDraft((d) => ({
                   ...d,
-                  tokens: d.tokens.map((t, j) => (j === i ? e.target.value : t)),
+                  tokens: d.tokens.map((t, j) => (j === i ? value : t)),
                 }))
               }
-              placeholder="টোকেন নেম / টোকেন ইউজারনেম"
-              autoComplete="off"
-              className="field field-compact min-w-0 flex-1"
+              placeholder="শুধু সংখ্যা লিখুন — যেমন ৫"
+              className="field field-compact w-full"
+              names={directoryNames}
             />
             {draft.tokens.length > 1 && (
               <button
