@@ -2242,30 +2242,32 @@ export function App() {
     void handleFile(event.dataTransfer.files?.[0]);
   }
 
-  /** Friendly Bengali voice line for the in-site guide. */
-  function speakGuide(text: string) {
+  /**
+   * Friendly recorded Bengali voice for the in-site guide.
+   * A recorded voice is used instead of speechSynthesis so it is
+   * clear and audible on every phone, with or without a Bengali
+   * system voice installed.
+   */
+  const guideAudioRef = useRef<HTMLAudioElement | null>(null);
+  function speakGuide(audioSrc: string) {
     if (guideMuted) return;
     try {
-      const synth = window.speechSynthesis;
-      if (!synth) return;
-      synth.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = "bn-BD";
-      utter.rate = 0.95;
-      utter.pitch = 1.05;
-      const voice = synth
-        .getVoices()
-        .find((v) => v.lang.toLowerCase().startsWith("bn"));
-      if (voice) utter.voice = voice;
-      synth.speak(utter);
+      guideAudioRef.current?.pause();
+      const audio = new Audio(audioSrc);
+      audio.volume = 1;
+      guideAudioRef.current = audio;
+      void audio.play().catch(() => {
+        // Captions still guide the user if audio is blocked.
+      });
     } catch {
-      // Captions still guide the user if speech is unavailable.
+      // Captions still guide the user if audio is unavailable.
     }
   }
 
   function stopGuideVoice() {
     try {
-      window.speechSynthesis?.cancel();
+      guideAudioRef.current?.pause();
+      guideAudioRef.current = null;
     } catch {
       // Nothing to stop.
     }
@@ -2275,6 +2277,7 @@ export function App() {
     targetId: string;
     title: string;
     text: string;
+    audio: string;
   }
 
   const guideSteps: GuideStepDef[] =
@@ -2283,11 +2286,13 @@ export function App() {
           {
             targetId: multiToken ? "guide-token-selector" : "guide-screenshot",
             title: "বন্ধু, মিলিয়ে নাও",
+            audio: "/guide/guide-match.mp3",
             text: `বন্ধু, একটু মিলিয়ে নাও। তুমি সিলেক্ট করেছ ${selectedToken} টোকেন। স্ক্রিনশটের সাথে টোকেনের নামটা অবশ্যই ঠিক থাকতে হবে। নাম মিললে পরের ধাপে যাও, না মিললে সঠিক টোকেনটা সিলেক্ট করো।`,
           },
           {
             targetId: "guide-submit",
             title: "এবার জমা দাও",
+            audio: "/guide/guide-submit.mp3",
             text: "সব ঠিক থাকলে এই জমা দিন বাটনে চাপ দাও বন্ধু। তোমার কয়েন আর স্ক্রিনশট জমা হয়ে যাবে।",
           },
         ]
@@ -2297,6 +2302,7 @@ export function App() {
                 {
                   targetId: "guide-another-token",
                   title: "আরো টোকেন থাকলে দাও",
+                  audio: "/guide/guide-another.mp3",
                   text: `বন্ধু, তোমার আরো ${bnNum(remainingTokens.length)}টি টোকেন বাকি আছে। এই বাটনে চাপ দিয়ে একইভাবে পরের টোকেনটাও জমা দাও। সব টোকেনের হিসাব নিজে নিজেই যোগ হতে থাকবে।`,
                 },
               ]
@@ -2304,6 +2310,7 @@ export function App() {
           {
             targetId: "guide-send-request",
             title: "অ্যাডমিনকে পাঠাও",
+            audio: "/guide/guide-send.mp3",
             text: "বন্ধু, সব টোকেন দেওয়া হয়ে গেলে এই সেন্ড পেমেন্ট রিকোয়েস্ট বাটনে চাপ দিয়ে অ্যাডমিনের হোয়াটসঅ্যাপে জমা দিয়ে দাও। সব হিসাব যোগ করে একসাথে যাবে, হোয়াটসঅ্যাপ খুললে মেসেজটা না বদলে শুধু সেন্ড চাপ দিলেই হবে। আর পেমেন্টের বিষয়টা পরিষ্কার শুনে নাও বন্ধু — পেমেন্ট তুমি রাত আটটার মধ্যে ইনশাআল্লাহ পেয়ে যাবে।",
           },
         ];
@@ -2336,7 +2343,7 @@ export function App() {
     measure();
     window.addEventListener("resize", measure);
     window.addEventListener("scroll", measure, true);
-    speakGuide(activeGuideStep.text);
+    speakGuide(activeGuideStep.audio);
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener("resize", measure);
