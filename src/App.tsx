@@ -1824,6 +1824,10 @@ export function App() {
   } | null>(null);
   const guideAudioRef = useRef<HTMLAudioElement | null>(null);
   const guidePlayedRef = useRef<Set<string>>(new Set());
+  /** Line waiting for the browser to allow sound (first tap unlocks). */
+  const guidePendingRef = useRef<{ key: string; src: string } | null>(null);
+  /** Token whose match-check the user has confirmed by tapping submit. */
+  const [matchConfirmedFor, setMatchConfirmedFor] = useState<string>("");
   const [coinsText, setCoinsText] = useState("");
   const [image, setImage] = useState<PreparedImage | null>(null);
   /** Replacement screenshot picked on the result card — saved only when
@@ -2250,8 +2254,9 @@ export function App() {
   }
 
 
-  function playGuideLine(key: string, src: string) {
-    if (!guideOn || guidePlayedRef.current.has(key)) return;
+  function playGuideLine(key: string, src: string, force = false) {
+    if (!guideOn) return;
+    if (!force && guidePlayedRef.current.has(key)) return;
     guidePlayedRef.current.add(key);
     try {
       guideAudioRef.current?.pause();
@@ -2260,13 +2265,30 @@ export function App() {
       audio.preload = "auto";
       guideAudioRef.current = audio;
       void audio.play().catch(() => {
-        // Browser blocked sound before any tap; highlight still guides.
+        // Browser blocked sound until the user taps somewhere.
+        // Keep the line pending — the next tap plays it, so the
+        // voice is always heard.
         guidePlayedRef.current.delete(key);
+        guidePendingRef.current = { key, src };
       });
     } catch {
-      // Highlight still guides.
+      guidePendingRef.current = { key, src };
     }
   }
+
+  // First tap anywhere unlocks sound and plays any pending line.
+  useEffect(() => {
+    const unlock = () => {
+      const pending = guidePendingRef.current;
+      if (pending && guideOn) {
+        guidePendingRef.current = null;
+        playGuideLine(pending.key, pending.src, true);
+      }
+    };
+    window.addEventListener("pointerdown", unlock);
+    return () => window.removeEventListener("pointerdown", unlock);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [guideOn]);
 
   function toggleGuide() {
     setGuideOn((on) => {
@@ -2289,14 +2311,17 @@ export function App() {
     }
     if (stage === "entry") {
       if (coins > 0 && image) {
-        // Important: match token name with screenshot, then submit.
-        setGuideTarget(multiToken ? "token-selector" : "screenshot");
-        playGuideLine(`match-${selectedToken}`, "/guide/guide-match.mp3");
-        const t = window.setTimeout(() => {
+        if (matchConfirmedFor === selectedToken) {
+          // Match-check done by the user — now the submit guideline.
           setGuideTarget("submit");
-          playGuideLine(`submit-${selectedToken}`, "/guide/guide-submit.mp3");
-        }, 7000);
-        return () => window.clearTimeout(t);
+        } else {
+          // Important: match token name with screenshot. The guide
+          // stays on this guideline until the user completes it by
+          // tapping the submit button; only then the next guideline.
+          setGuideTarget(multiToken ? "token-selector" : "screenshot");
+          playGuideLine(`match-${selectedToken}`, "/guide/guide-match.mp3");
+        }
+        return;
       }
       setGuideTarget(
         multiToken && coins <= 0
@@ -2322,7 +2347,7 @@ export function App() {
     }
     setGuideTarget(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stage, coins, image, multiToken, selectedToken, remainingTokens.length, batch.length, hasAccount, editingAccount, guideOn]);
+  }, [stage, coins, image, multiToken, selectedToken, remainingTokens.length, batch.length, hasAccount, editingAccount, guideOn, matchConfirmedFor]);
 
   // Keep the highlight ring glued to the option while scrolling.
   useEffect(() => {
@@ -2410,6 +2435,15 @@ export function App() {
     }
     if (!isBdMobile(profile.number)) {
       setFormError("সঠিক ১১ ডিজিটের বিকাশ নম্বর দিন (01 দিয়ে শুরু)।");
+      return;
+    }
+    if (guideOn && matchConfirmedFor !== selectedToken) {
+      // The user completed the match-check guideline by tapping
+      // submit. Now the submit guideline speaks and highlights the
+      // button; the next tap sends the submission.
+      setMatchConfirmedFor(selectedToken);
+      setGuideTarget("submit");
+      playGuideLine(`submit-${selectedToken}`, "/guide/guide-submit.mp3", true);
       return;
     }
     await doSubmit();
