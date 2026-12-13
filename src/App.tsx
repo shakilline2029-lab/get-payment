@@ -338,6 +338,17 @@ function AdminPanel({ onClose }: { onClose: () => void }) {
   const [filter, setFilter] = useState<"all" | "pending" | "paid" | "today">(
     "all",
   );
+  const [adminTab, setAdminTab] = useState<"submissions" | "tokens">(
+    "submissions",
+  );
+  const [tokenSearch, setTokenSearch] = useState("");
+  const [newTokenName, setNewTokenName] = useState("");
+  const [bulkNames, setBulkNames] = useState("");
+  const [showBulk, setShowBulk] = useState(false);
+  const [directoryError, setDirectoryError] = useState("");
+  const [confirmDeleteToken, setConfirmDeleteToken] = useState<string | null>(
+    null,
+  );
 
   const verifyPin = useMutation({
     mutationFn: (candidate: string) => verifyAdminPinFn(candidate),
@@ -409,6 +420,73 @@ function AdminPanel({ onClose }: { onClose: () => void }) {
     enabled: unlockedPin !== null,
   });
   const flaggedAttempts = attemptsQuery.data?.attempts ?? [];
+
+  // Admin-only verified token name directory (names only, never values).
+  const directoryQuery = useQuery({
+    queryKey: ["tokenDirectory", unlockedPin],
+    queryFn: () => api.getTokenDirectory({ pin: unlockedPin ?? "" }),
+    enabled: unlockedPin !== null,
+  });
+  const directoryNames = useMemo(
+    () =>
+      [...(directoryQuery.data?.names ?? [])].sort((a, b) =>
+        a.localeCompare(b, undefined, { numeric: true }),
+      ),
+    [directoryQuery.data],
+  );
+  const saveDirectory = useMutation({
+    mutationFn: (names: string[]) =>
+      api.saveTokenDirectory({ pin: unlockedPin ?? "", names }),
+    onSuccess: () => {
+      setDirectoryError("");
+      setNewTokenName("");
+      setBulkNames("");
+      setShowBulk(false);
+      setConfirmDeleteToken(null);
+      void queryClient.invalidateQueries({ queryKey: ["tokenDirectory"] });
+    },
+    onError: () =>
+      setDirectoryError("সেভ করা যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।"),
+  });
+  const visibleDirectory = useMemo(() => {
+    const q = tokenSearch.trim().toLowerCase();
+    return q
+      ? directoryNames.filter((n) => n.toLowerCase().includes(q))
+      : directoryNames;
+  }, [directoryNames, tokenSearch]);
+
+  function addDirectoryName() {
+    const name = newTokenName.trim();
+    setDirectoryError("");
+    if (!name) {
+      setDirectoryError("টোকেনের নাম লিখুন।");
+      return;
+    }
+    if (directoryNames.some((n) => n.toLowerCase() === name.toLowerCase())) {
+      setDirectoryError("এই নামটি তালিকায় আগেই আছে।");
+      return;
+    }
+    saveDirectory.mutate([...directoryNames, name]);
+  }
+
+  function addBulkNames() {
+    setDirectoryError("");
+    const incoming = bulkNames
+      .split(/[\n,;]+/)
+      .map((n) => n.trim())
+      .filter(Boolean);
+    if (incoming.length === 0) {
+      setDirectoryError("নামগুলো লিখুন — প্রতি লাইনে একটি করে নাম।");
+      return;
+    }
+    const merged = [...directoryNames];
+    for (const name of incoming) {
+      if (!merged.some((n) => n.toLowerCase() === name.toLowerCase())) {
+        merged.push(name);
+      }
+    }
+    saveDirectory.mutate(merged);
+  }
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ["submissions"] });
@@ -681,6 +759,211 @@ function AdminPanel({ onClose }: { onClose: () => void }) {
           </button>
         </div>
 
+        <div
+          className="mb-4 grid grid-cols-2 gap-2 rounded-3xl border border-[var(--border)] bg-[var(--surface)]/80 p-2"
+          role="tablist"
+          aria-label="অ্যাডমিন প্যানেলের অংশ"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={adminTab === "submissions"}
+            onClick={() => setAdminTab("submissions")}
+            className={`flex items-center justify-center gap-2 rounded-2xl px-4 py-3 font-bold transition ${
+              adminTab === "submissions"
+                ? "bg-[var(--accent)] text-[var(--on-accent)] shadow-[0_10px_26px_rgba(0,224,184,0.35)]"
+                : "text-[var(--dim)]"
+            }`}
+          >
+            <Wallet className="h-5 w-5" />
+            জমা ও পেমেন্ট
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={adminTab === "tokens"}
+            onClick={() => setAdminTab("tokens")}
+            className={`num flex items-center justify-center gap-2 rounded-2xl px-4 py-3 font-bold transition ${
+              adminTab === "tokens"
+                ? "bg-[var(--accent)] text-[var(--on-accent)] shadow-[0_10px_26px_rgba(0,224,184,0.35)]"
+                : "text-[var(--dim)]"
+            }`}
+          >
+            <Layers className="h-5 w-5" />
+            টোকেন তালিকা ({bnNum(directoryNames.length)})
+          </button>
+        </div>
+
+        {adminTab === "tokens" ? (
+          <section aria-label="টোকেন তালিকা" className="pop-in">
+            <div className="panel p-4 sm:p-5">
+              <h3 className="flex items-center gap-2 text-lg font-bold">
+                <KeyRound className="h-5 w-5 text-[var(--accent)]" />
+                ভেরিফাই করা টোকেনের নাম
+                <span className="num ml-auto rounded-full bg-[var(--accent)]/15 px-3 py-1 text-sm font-bold text-[var(--accent)]">
+                  মোট {bnNum(directoryNames.length)}টি
+                </span>
+              </h3>
+              <p className="mt-1 text-sm text-[var(--dim)]">
+                এই তালিকা শুধু অ্যাডমিন প্যানেলেই থাকে — ইউজাররা দেখতে পায় না।
+                এখানে শুধু টোকেনের নাম থাকে, টোকেনের মান থাকে না।
+              </p>
+
+              <label className="relative mt-4 block">
+                <span className="sr-only">টোকেনের নাম খুঁজুন</span>
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-[var(--dim)]" />
+                <input
+                  type="search"
+                  value={tokenSearch}
+                  onChange={(e) => setTokenSearch(e.target.value)}
+                  placeholder="টোকেনের নাম খুঁজুন"
+                  aria-label="টোকেনের নাম খুঁজুন"
+                  className="field pl-11"
+                />
+              </label>
+
+              {directoryQuery.isLoading ? (
+                <p className="mt-4 flex items-center justify-center gap-2 py-6 font-semibold text-[var(--dim)]">
+                  <Loader2 className="h-5 w-5 animate-spin" /> তালিকা লোড হচ্ছে…
+                </p>
+              ) : visibleDirectory.length === 0 ? (
+                <p className="mt-4 rounded-2xl border border-dashed border-[var(--border)] p-5 text-center font-semibold text-[var(--dim)]">
+                  {directoryNames.length === 0
+                    ? "তালিকায় এখনো কোনো টোকেনের নাম নেই — নিচে যোগ করুন।"
+                    : "এই নামে কোনো টোকেন পাওয়া যায়নি।"}
+                </p>
+              ) : (
+                <ul className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {visibleDirectory.map((name, i) => (
+                    <li
+                      key={name}
+                      className="pop-in flex items-center gap-2.5 rounded-2xl border border-[var(--border)] bg-black/25 px-3.5 py-3"
+                      style={{ animationDelay: `${Math.min(i, 12) * 40}ms` }}
+                    >
+                      <span className="num flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent)]/15 text-sm font-bold text-[var(--accent)]">
+                        {bnNum(directoryNames.indexOf(name) + 1)}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate font-bold" title={name}>
+                        {name}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void copyText(`dir-${name}`, name)}
+                        aria-label={`${name} কপি করুন`}
+                        className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-bold transition ${
+                          copied === `dir-${name}`
+                            ? "bg-[var(--wa)] text-white"
+                            : "bg-white/10"
+                        }`}
+                      >
+                        {copied === `dir-${name}` ? (
+                          <Check className="h-3.5 w-3.5" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                        {copied === `dir-${name}` ? "কপি হয়েছে" : "কপি"}
+                      </button>
+                      {confirmDeleteToken === name ? (
+                        <button
+                          type="button"
+                          disabled={saveDirectory.isPending}
+                          onClick={() =>
+                            saveDirectory.mutate(
+                              directoryNames.filter((n) => n !== name),
+                            )
+                          }
+                          className="shrink-0 rounded-full bg-[var(--danger)] px-2.5 py-1.5 text-xs font-bold text-white"
+                        >
+                          নিশ্চিত?
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteToken(name)}
+                          aria-label={`${name} তালিকা থেকে বাদ দিন`}
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-[var(--dim)] transition hover:text-rose-300"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <div className="mt-5 border-t border-[var(--border)] pt-4">
+                <label
+                  htmlFor="directory-new-name"
+                  className="flex items-center gap-1.5 text-sm font-bold text-[var(--dim)]"
+                >
+                  <Plus className="h-4 w-4 text-[var(--accent)]" />
+                  নতুন টোকেনের নাম যোগ করুন
+                </label>
+                <div className="mt-2 flex gap-2">
+                  <input
+                    id="directory-new-name"
+                    maxLength={60}
+                    value={newTokenName}
+                    onChange={(e) => setNewTokenName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") addDirectoryName();
+                    }}
+                    placeholder="টোকেনের নাম"
+                    autoComplete="off"
+                    className="field min-w-0 flex-1"
+                  />
+                  <button
+                    type="button"
+                    onClick={addDirectoryName}
+                    disabled={saveDirectory.isPending}
+                    className="flex shrink-0 items-center gap-1.5 rounded-2xl bg-[var(--accent)] px-4 font-bold text-[var(--on-accent)] transition disabled:opacity-60"
+                  >
+                    {saveDirectory.isPending ? (
+                      <Loader2 className="h-5 w-5 animate-spin" />
+                    ) : (
+                      <Plus className="h-5 w-5" />
+                    )}
+                    যোগ করুন
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowBulk((v) => !v)}
+                  className="mt-3 text-sm font-bold text-[var(--accent)] underline-offset-2 hover:underline"
+                >
+                  {showBulk ? "একসাথে অনেক নাম যোগ করা বন্ধ করুন" : "একসাথে অনেক নাম যোগ করুন"}
+                </button>
+                {showBulk && (
+                  <div className="pop-in mt-2">
+                    <textarea
+                      value={bulkNames}
+                      onChange={(e) => setBulkNames(e.target.value)}
+                      placeholder={"প্রতি লাইনে একটি করে টোকেনের নাম লিখুন\nযেমন:\nSalmon\nSalmon-1\nSalmon-2"}
+                      aria-label="একসাথে অনেক টোকেনের নাম"
+                      rows={6}
+                      className="field w-full resize-y"
+                    />
+                    <button
+                      type="button"
+                      onClick={addBulkNames}
+                      disabled={saveDirectory.isPending}
+                      className="mt-2 flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--accent)] px-4 py-3 font-bold text-[var(--on-accent)] transition disabled:opacity-60"
+                    >
+                      <Layers className="h-5 w-5" />
+                      সব নাম তালিকায় যোগ করুন
+                    </button>
+                  </div>
+                )}
+                {directoryError && (
+                  <p className="pop-in mt-3 rounded-xl border border-[var(--danger)]/50 bg-[var(--danger)]/10 px-4 py-3 font-semibold text-rose-200">
+                    {directoryError}
+                  </p>
+                )}
+              </div>
+            </div>
+          </section>
+        ) : (
+          <>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <div className="panel p-4">
             <p className="flex items-center gap-1.5 text-xs font-bold text-[var(--dim)]">
@@ -1217,6 +1500,9 @@ function AdminPanel({ onClose }: { onClose: () => void }) {
               </section>
             );
           })
+        )}
+
+          </>
         )}
 
         {zoom?.screenshotUrl && (
