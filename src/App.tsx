@@ -36,6 +36,8 @@ import {
   Trash2,
   User,
   Users,
+  Volume2,
+  VolumeX,
   Wallet,
   X,
 } from "lucide-react";
@@ -48,6 +50,7 @@ import { BirdLogo } from "./components/BirdLogo";
 const ADMIN_WHATSAPP = "8801902078035";
 const PROFILE_KEY = "get-payment-profile";
 const BATCH_KEY = "get-payment-batch";
+const GUIDE_SEEN_KEY = "get-payment-voice-guide-seen";
 
 
 type Stage = "entry" | "calculating" | "card" | "sent";
@@ -1706,6 +1709,20 @@ export function App() {
     loadBatch(loadProfile().accountId),
   );
   const [addingToken, setAddingToken] = useState(false);
+  /** In-site voice guide: spoken line + live highlight on the option. */
+  const [guideMode, setGuideMode] = useState<"entry" | "card">("entry");
+  const [guidePurpose, setGuidePurpose] = useState<
+    "submit" | "replay" | "card"
+  >("submit");
+  const [guideStep, setGuideStep] = useState<number | null>(null);
+  const [guideMuted, setGuideMuted] = useState(false);
+  const [guideRect, setGuideRect] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const guideJustRanRef = useRef(false);
   const [newTokenText, setNewTokenText] = useState("");
   const [savingToken, setSavingToken] = useState(false);
   const [formError, setFormError] = useState("");
@@ -2101,6 +2118,161 @@ export function App() {
     void handleFile(event.dataTransfer.files?.[0]);
   }
 
+  /** Friendly Bengali voice line for the in-site guide. */
+  function speakGuide(text: string) {
+    if (guideMuted) return;
+    try {
+      const synth = window.speechSynthesis;
+      if (!synth) return;
+      synth.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = "bn-BD";
+      utter.rate = 0.95;
+      utter.pitch = 1.05;
+      const voice = synth
+        .getVoices()
+        .find((v) => v.lang.toLowerCase().startsWith("bn"));
+      if (voice) utter.voice = voice;
+      synth.speak(utter);
+    } catch {
+      // Captions still guide the user if speech is unavailable.
+    }
+  }
+
+  function stopGuideVoice() {
+    try {
+      window.speechSynthesis?.cancel();
+    } catch {
+      // Nothing to stop.
+    }
+  }
+
+  interface GuideStepDef {
+    targetId: string;
+    title: string;
+    text: string;
+  }
+
+  const guideSteps: GuideStepDef[] =
+    guideMode === "entry"
+      ? [
+          {
+            targetId: multiToken ? "guide-token-selector" : "guide-screenshot",
+            title: "বন্ধু, মিলিয়ে নাও",
+            text: `বন্ধু, একটু মিলিয়ে নাও। তুমি সিলেক্ট করেছ ${selectedToken} টোকেন। স্ক্রিনশটের সাথে টোকেনের নামটা অবশ্যই ঠিক থাকতে হবে। নাম মিললে পরের ধাপে যাও, না মিললে সঠিক টোকেনটা সিলেক্ট করো।`,
+          },
+          {
+            targetId: "guide-coins",
+            title: "কয়েনের সংখ্যা মিলিয়ে নাও",
+            text:
+              coins > 0
+                ? `এখানে তুমি লিখেছ ${fmtCoins(coins)} কয়েন। স্ক্রিনশটে যত কয়েন আছে, ঠিক ততই লিখেছ তো বন্ধু? মিলিয়ে নাও।`
+                : "এই বড় ঘরটিতে লিখবে, ওই টোকেনে তুমি কত কয়েন করেছ। সংখ্যা লিখলেই নিচে টাকার হিসাব দেখাবে।",
+          },
+          {
+            targetId: "guide-screenshot",
+            title: "স্ক্রিনশটটা দেখে নাও",
+            text: image
+              ? "এটা তোমার দেওয়া স্ক্রিনশট। ছবিটা পরিষ্কার আছে তো? ভুল ছবি হলে এখানে চাপ দিয়ে বদলে নাও।"
+              : "এই বাটনে চাপ দিয়ে তোমার হিস্ট্রি পেজের স্ক্রিনশটটা দেবে। টোকেনের নামের সাথে স্ক্রিনশটটা অবশ্যই মিলতে হবে বন্ধু।",
+          },
+          {
+            targetId: "guide-submit",
+            title: "এবার জমা দাও",
+            text: "সব ঠিক থাকলে এই জমা দিন বাটনে চাপ দাও বন্ধু। তোমার কয়েন আর স্ক্রিনশট জমা হয়ে যাবে।",
+          },
+        ]
+      : [
+          {
+            targetId: "guide-result-card",
+            title: "জমা হয়ে গেছে",
+            text: `বন্ধু, তোমার জমা হয়ে গেছে। এখন পর্যন্ত মোট ${fmtCoins(batchCoins)} কয়েন, মানে ${fmtTaka(batchAmount)} টাকা। কার্ডে সব হিসাব সাজানো আছে, দেখে নাও।`,
+          },
+          ...(remainingTokens.length > 0
+            ? [
+                {
+                  targetId: "guide-another-token",
+                  title: "আরো টোকেন থাকলে দাও",
+                  text: `বন্ধু, তোমার আরো ${bnNum(remainingTokens.length)}টি টোকেন বাকি আছে। এই বাটনে চাপ দিয়ে একইভাবে পরের টোকেনটাও জমা দাও। সব টোকেনের হিসাব নিজে নিজেই যোগ হতে থাকবে।`,
+                },
+              ]
+            : []),
+          {
+            targetId: "guide-send-request",
+            title: "অ্যাডমিনকে পাঠাও",
+            text: "বন্ধু, সব টোকেন দেওয়া হয়ে গেলে এই সেন্ড পেমেন্ট রিকোয়েস্ট বাটনে চাপ দাও। সব হিসাব যোগ করে একসাথে অ্যাডমিনের হোয়াটসঅ্যাপে যাবে। হোয়াটসঅ্যাপ খুললে মেসেজটা না বদলে শুধু সেন্ড চাপ দিলেই হবে। পেমেন্ট পাবে রাত আটটার মধ্যে।",
+          },
+        ];
+
+  const activeGuideStep =
+    guideStep !== null ? guideSteps[guideStep] : undefined;
+
+  // Live highlight: scroll the option into view, measure it, speak.
+  useEffect(() => {
+    if (!activeGuideStep) {
+      setGuideRect(null);
+      return;
+    }
+    const el = document.getElementById(activeGuideStep.targetId);
+    if (!el) {
+      setGuideRect(null);
+      return;
+    }
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      setGuideRect({
+        top: r.top,
+        left: r.left,
+        width: r.width,
+        height: r.height,
+      });
+    };
+    const timer = window.setTimeout(measure, 380);
+    measure();
+    window.addEventListener("resize", measure);
+    window.addEventListener("scroll", measure, true);
+    speakGuide(activeGuideStep.text);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", measure, true);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [guideStep, guideMode, guideMuted]);
+
+  function closeGuide() {
+    stopGuideVoice();
+    setGuideStep(null);
+    setGuideRect(null);
+  }
+
+  function finishGuide() {
+    try {
+      localStorage.setItem(GUIDE_SEEN_KEY, "1");
+    } catch {
+      // Guide may simply run again next time.
+    }
+    const purpose = guidePurpose;
+    closeGuide();
+    if (purpose === "submit") {
+      guideJustRanRef.current = true;
+      void doSubmit();
+    }
+  }
+
+  function nextGuideStep() {
+    if (guideStep === null) return;
+    if (guideStep >= guideSteps.length - 1) finishGuide();
+    else setGuideStep(guideStep + 1);
+  }
+
+  function openGuide(mode: "entry" | "card", purpose: typeof guidePurpose) {
+    setGuideMode(mode);
+    setGuidePurpose(purpose);
+    setGuideStep(0);
+  }
+
   /** Save first (screenshot + manual coins), play the 3D math reveal,
    *  then show the futuristic card. */
   async function handleSubmit() {
@@ -2125,6 +2297,23 @@ export function App() {
       setFormError("সঠিক ১১ ডিজিটের বিকাশ নম্বর দিন (01 দিয়ে শুরু)।");
       return;
     }
+    // First-ever "জমা দিন" click: friendly voice guide with live
+    // highlights first — check the token name against the screenshot,
+    // then submit. After that, submits go straight through.
+    let guideSeen = false;
+    try {
+      guideSeen = localStorage.getItem(GUIDE_SEEN_KEY) === "1";
+    } catch {
+      guideSeen = false;
+    }
+    if (!guideSeen) {
+      openGuide("entry", "submit");
+      return;
+    }
+    await doSubmit();
+  }
+
+  async function doSubmit() {
     setStage("calculating");
     const started = Date.now();
     try {
@@ -2146,6 +2335,10 @@ export function App() {
             },
           ]);
           setStage("card");
+          if (guideJustRanRef.current) {
+            guideJustRanRef.current = false;
+            window.setTimeout(() => openGuide("card", "card"), 900);
+          }
         } else {
           setStage("entry");
           setFormError(
@@ -2422,6 +2615,7 @@ export function App() {
   const anotherTokenButton = (
     <button
       type="button"
+      id="guide-another-token"
       onClick={() => submitAnotherToken(remainingTokens.length === 0)}
       className="pop-in mt-4 flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-[var(--accent)]/60 bg-[var(--accent)]/10 px-5 py-3 text-base font-bold text-[var(--accent)] transition active:scale-[0.99] sm:py-3.5 sm:text-lg"
     >
@@ -2696,7 +2890,7 @@ export function App() {
             aria-label="স্ক্রিনশট বদলান"
             className="hidden"
           />
-          <div className="holo-card pop-in p-5 sm:p-7">
+          <div id="guide-result-card" className="holo-card pop-in p-5 sm:p-7">
             <div className="relative z-10">
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -2829,6 +3023,7 @@ export function App() {
 
           <button
             type="button"
+            id="guide-send-request"
             onClick={() => void handleSendRequest()}
             disabled={sending}
             className={`pop-in pop-in-2 mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--wa)] px-5 py-3 text-lg font-bold text-white shadow-[0_16px_38px_rgba(34,197,94,0.4)] sm:py-4 transition disabled:opacity-70 ${
@@ -2903,6 +3098,7 @@ export function App() {
                 </span>
               </p>
               <div
+                id="guide-token-selector"
                 className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3"
                 role="radiogroup"
                 aria-label="টোকেন সিলেক্ট করুন"
@@ -2965,7 +3161,7 @@ export function App() {
           {!multiToken && addTokenForm && <div className="mb-4">{addTokenForm}</div>}
 
           <label
-            htmlFor="coins-input"
+            htmlFor="guide-coins"
             className="flex items-center gap-1.5 text-sm font-bold text-[var(--dim)]"
           >
             <Coins className="h-4 w-4 text-[var(--gold)]" />
@@ -2979,7 +3175,7 @@ export function App() {
             )}
           </label>
           <input
-            id="coins-input"
+            id="guide-coins"
             name="coins"
             type="text"
             inputMode="numeric"
@@ -3023,6 +3219,7 @@ export function App() {
 
           <button
             type="button"
+            id="guide-screenshot"
             onClick={() => fileInputRef.current?.click()}
             onDragOver={(e) => {
               e.preventDefault();
@@ -3070,6 +3267,7 @@ export function App() {
 
           <button
             type="button"
+            id="guide-submit"
             onClick={() => void handleSubmit()}
             className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--accent)] px-5 py-3 text-lg font-bold text-[var(--on-accent)] shadow-[0_14px_34px_rgba(0,224,184,0.35)] transition active:scale-[0.99] sm:py-4"
           >
@@ -3091,13 +3289,23 @@ export function App() {
             ) : (
               <span />
             )}
-            <button
-              type="button"
-              onClick={openAccountEdit}
-              className="text-xs font-semibold text-[var(--dim)] underline-offset-2 hover:underline"
-            >
-              অ্যাকাউন্টের তথ্য বদলান
-            </button>
+            <span className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => openGuide("entry", "replay")}
+                className="flex items-center gap-1 text-xs font-bold text-[var(--accent)] underline-offset-2 hover:underline"
+              >
+                <Volume2 className="h-3.5 w-3.5" />
+                ভয়েস গাইড শুনুন
+              </button>
+              <button
+                type="button"
+                onClick={openAccountEdit}
+                className="text-xs font-semibold text-[var(--dim)] underline-offset-2 hover:underline"
+              >
+                অ্যাকাউন্টের তথ্য বদলান
+              </button>
+            </span>
           </p>
         </div>
       )}
@@ -3218,6 +3426,118 @@ export function App() {
           </ul>
         </section>
       </main>
+
+      {/* Voice guide overlay: spotlight highlight on the live option,
+          friendly spoken line + caption, step by step. */}
+      {activeGuideStep && guideStep !== null && (
+        <div className="fixed inset-0 z-[70]" role="dialog" aria-modal="true" aria-label="ভয়েস গাইড">
+          {guideRect ? (
+            <div
+              className="guide-ring pointer-events-none fixed rounded-[22px]"
+              style={{
+                top: guideRect.top - 6,
+                left: guideRect.left - 6,
+                width: guideRect.width + 12,
+                height: guideRect.height + 12,
+              }}
+            />
+          ) : (
+            <div className="fixed inset-0 bg-[#030614]/75" />
+          )}
+          <div
+            className={`guide-caption fixed inset-x-3 z-[71] mx-auto max-w-md rounded-3xl border border-[var(--accent)]/50 bg-[#0b1233]/97 p-4 shadow-[0_24px_60px_rgba(0,0,0,0.6)] backdrop-blur sm:inset-x-0 ${
+              guideRect && guideRect.top > window.innerHeight / 2
+                ? "top-4"
+                : "bottom-4"
+            }`}
+          >
+            <div className="flex items-start gap-3">
+              <span className="guide-mic flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]">
+                <Volume2 className="h-6 w-6" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="font-bold leading-snug">{activeGuideStep.title}</p>
+                <p className="mt-0.5 text-sm leading-relaxed text-[var(--dim)]">
+                  {activeGuideStep.text}
+                </p>
+                {guideMode === "entry" && guideStep === 0 && (
+                  <p className="mt-2 flex flex-wrap items-center gap-2">
+                    <span className="rounded-full bg-[var(--accent)]/15 px-3 py-1 text-sm font-bold text-[var(--accent)]">
+                      টোকেন: {selectedToken}
+                    </span>
+                    {image && (
+                      <img
+                        src={image.previewUrl}
+                        alt="আপনার স্ক্রিনশট"
+                        className="h-12 w-8 rounded-md border border-white/25 object-cover object-top"
+                      />
+                    )}
+                    <span className="text-xs font-semibold text-[var(--dim)]">
+                      নামটা স্ক্রিনশটের সাথে মিলিয়ে নাও
+                    </span>
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!guideMuted) stopGuideVoice();
+                  setGuideMuted((m) => !m);
+                }}
+                aria-label={guideMuted ? "ভয়েস চালু করুন" : "ভয়েস বন্ধ করুন"}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-[var(--dim)]"
+              >
+                {guideMuted ? (
+                  <VolumeX className="h-4.5 w-4.5" />
+                ) : (
+                  <Volume2 className="h-4.5 w-4.5" />
+                )}
+              </button>
+            </div>
+            <div className="mt-3.5 flex items-center gap-2">
+              <span className="flex items-center gap-1.5" aria-hidden="true">
+                {guideSteps.map((_, i) => (
+                  <span
+                    key={i}
+                    className={`h-2 rounded-full transition-all ${
+                      i === guideStep
+                        ? "w-6 bg-[var(--accent)]"
+                        : i < guideStep
+                          ? "w-2 bg-[var(--wa)]"
+                          : "w-2 bg-white/20"
+                    }`}
+                  />
+                ))}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    localStorage.setItem(GUIDE_SEEN_KEY, "1");
+                  } catch {
+                    // Nothing to persist.
+                  }
+                  closeGuide();
+                }}
+                className="ml-auto rounded-full border border-[var(--border)] px-4 py-2 text-sm font-semibold text-[var(--dim)]"
+              >
+                গাইড বাদ দিন
+              </button>
+              <button
+                type="button"
+                onClick={nextGuideStep}
+                className="rounded-full bg-[var(--accent)] px-5 py-2.5 font-bold text-[var(--on-accent)] shadow-[0_10px_26px_rgba(0,224,184,0.4)] transition active:scale-[0.98]"
+              >
+                {guideStep >= guideSteps.length - 1
+                  ? guidePurpose === "submit"
+                    ? "ঠিক আছে, জমা দিন"
+                    : "বুঝেছি"
+                  : "পরের ধাপ"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {adminOpen && <AdminPanel onClose={() => setAdminOpen(false)} />}
     </div>
