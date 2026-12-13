@@ -3004,7 +3004,7 @@ export function App() {
               "আপনার কয়েন"
             )}
           </p>
-          <p className="math-flip num mt-1 text-4xl font-bold sm:text-6xl">
+          <p className="math-flip num mt-1 text-[clamp(1.9rem,10vw,3.75rem)] font-bold leading-tight">
             {fmtCoins(coins)}
             <span className="ml-2 text-2xl text-[var(--dim)]">কয়েন</span>
           </p>
@@ -3020,7 +3020,7 @@ export function App() {
                 ? "এই টোকেনের প্রাপ্য অ্যামাউন্ট"
                 : "আপনার প্রাপ্য অ্যামাউন্ট"}
             </p>
-            <p className="accent-text amount-glow num text-5xl font-bold leading-tight sm:text-7xl">
+            <p className="accent-text amount-glow num text-[clamp(2.4rem,13vw,4.5rem)] font-bold leading-tight">
               ৳
               <CountUp
                 value={liveAmount}
@@ -3045,13 +3045,13 @@ export function App() {
           <div id="guide-result-card" className="holo-card pop-in p-5 sm:p-7">
             <div className="relative z-10">
               <div className="flex items-start justify-between gap-3">
-                <div>
+                <div className="min-w-0">
                   <p className="text-sm font-bold text-[var(--dim)]">
                     {batch.length > 1
                       ? `মোট প্রাপ্য অ্যামাউন্ট (${bnNum(batch.length)}টি টোকেন)`
                       : "প্রাপ্য অ্যামাউন্ট"}
                   </p>
-                  <p className="accent-text amount-glow num text-4xl font-bold leading-tight sm:text-6xl">
+                  <p className="accent-text amount-glow num text-[clamp(2rem,11vw,3.75rem)] font-bold leading-tight">
                     ৳
                     <CountUp
                       value={batch.length > 0 ? batchAmount : savedAmount || liveAmount}
@@ -3098,13 +3098,13 @@ export function App() {
                   <dt className="flex items-center gap-1.5 text-sm font-bold text-[var(--dim)]">
                     <User className="h-4 w-4" /> নাম
                   </dt>
-                  <dd className="font-bold">{profile.name}</dd>
+                  <dd className="min-w-0 truncate text-right font-bold">{profile.name}</dd>
                 </div>
                 <div className="flex items-center justify-between gap-3 rounded-2xl bg-black/25 px-4 py-3">
                   <dt className="flex items-center gap-1.5 text-sm font-bold text-[var(--dim)]">
                     <MessageCircle className="h-4 w-4 text-[var(--wa)]" /> হোয়াটসঅ্যাপ
                   </dt>
-                  <dd className="num font-bold tracking-wide">
+                  <dd className="num min-w-0 truncate text-right font-bold tracking-wide">
                     {normalizeNumber(profile.whatsappNumber)}
                   </dd>
                 </div>
@@ -3346,7 +3346,7 @@ export function App() {
           <div className="mt-4 min-h-[92px] text-center" aria-live="polite">
             {coins > 0 ? (
               <>
-                <p key={coinsText} className="digit-pop num text-3xl font-bold sm:text-5xl">
+                <p key={coinsText} className="digit-pop num text-[clamp(1.7rem,9vw,3rem)] font-bold leading-tight">
                   {fmtCoins(coins)}
                   <span className="ml-2 text-xl text-[var(--dim)]">কয়েন</span>
                 </p>
@@ -3467,7 +3467,7 @@ export function App() {
   );
 
   return (
-    <div className="bg-scene bg-grid min-h-screen">
+    <div className="bg-scene bg-grid min-h-screen w-full max-w-full overflow-x-clip">
 
       <header className="relative mx-auto flex w-full max-w-6xl items-center justify-between gap-2 px-3 pt-3 sm:gap-3 sm:px-6 sm:pt-4">
         <div className="enter-in py-2 sm:py-3">
@@ -3500,7 +3500,7 @@ export function App() {
         </p>
       </header>
 
-      <main className="relative mx-auto w-full max-w-6xl px-4 pb-10 sm:px-6 sm:pb-14">
+      <main className="relative mx-auto w-full min-w-0 max-w-6xl px-3 pb-10 sm:px-6 sm:pb-14">
         {!FIREBASE_CONFIGURED && (
           <p className="mt-4 rounded-2xl border border-amber-400/50 bg-amber-500/10 px-4 py-3 text-center font-bold text-amber-200">
             Firebase সেটআপ হয়নি — Vercel-এ VITE_FIREBASE_* এনভায়রনমেন্ট
@@ -3508,7 +3508,7 @@ export function App() {
           </p>
         )}
         {/* Mobile: core flow first. Desktop: split hero + panel design. */}
-        <div className="mt-2 grid items-start gap-5 lg:mt-8 lg:grid-cols-[1.05fr_1fr] lg:gap-12">
+        <div className="mt-2 grid min-w-0 items-start gap-5 lg:mt-8 lg:grid-cols-[1.05fr_1fr] lg:gap-12">
           <div className="hidden lg:block">
             <div className="enter-in enter-1 relative pt-6">
               <div className="relative mb-8 h-28 w-28" aria-hidden="true">
@@ -3550,7 +3550,7 @@ export function App() {
             </div>
           </div>
 
-          <div className="mx-auto w-full max-w-xl lg:mx-0 lg:max-w-none">
+          <div className="mx-auto w-full min-w-0 max-w-xl lg:mx-0 lg:max-w-none">
             {!hasAccount || editingAccount ? registerForm : mainPanel}
           </div>
         </div>
