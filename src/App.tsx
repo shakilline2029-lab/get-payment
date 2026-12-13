@@ -2343,13 +2343,13 @@ export function App() {
         if (matchConfirmedFor === selectedToken) {
           // Match-check done by the user — now the submit guideline.
           setGuideTarget("submit");
-          setGuideLabel("ধাপ ৪: এবার জমা দিন");
+          setGuideLabel("ধাপ ৪: জমা দিন");
         } else {
           // Important: match token name with screenshot. The guide
           // stays on this guideline until the user completes it by
           // tapping the submit button; only then the next guideline.
           setGuideTarget(multiToken ? "token-selector" : "screenshot");
-          setGuideLabel("ধাপ ৩: বন্ধু, মিলিয়ে নাও");
+          setGuideLabel("ধাপ ৩: মিলিয়ে নিন");
           playGuideLine(`match-${selectedToken}`, "/guide/guide-match.mp3");
         }
         return;
@@ -2358,11 +2358,11 @@ export function App() {
       // step by step, wherever the user currently is.
       if (coins <= 0) {
         setGuideTarget("coins");
-        setGuideLabel("কয়েন জমা দিন — ধাপ ১: আপনার কয়েনগুলো সংখ্যায় লিখুন");
+        setGuideLabel("ধাপ ১: কয়েন লিখুন");
         playGuideLine(`coins-${selectedToken}-${batch.length}`, "/guide/guide-coins.mp3");
       } else {
         setGuideTarget("screenshot");
-        setGuideLabel("ধাপ ২: স্ক্রিনশটটা দিন");
+        setGuideLabel("ধাপ ২: স্ক্রিনশট দিন");
         playGuideLine(`screenshot-${selectedToken}`, "/guide/guide-screenshot.mp3");
       }
       return;
@@ -2370,14 +2370,14 @@ export function App() {
     if (stage === "card") {
       if (remainingTokens.length > 0) {
         setGuideTarget("another-token");
-        setGuideLabel("আরো টোকেন থাকলে একইভাবে দিন");
+        setGuideLabel("আরো টোকেন দিন");
         playGuideLine(
           `another-${batch.length}`,
           "/guide/guide-another.mp3",
         );
       } else {
         setGuideTarget("send-request");
-        setGuideLabel("শেষ ধাপ: অ্যাডমিনকে পাঠান");
+        setGuideLabel("অ্যাডমিনকে পাঠান");
         playGuideLine(`send-${batch.length}`, "/guide/guide-send.mp3");
       }
       return;
@@ -2401,15 +2401,22 @@ export function App() {
       const r = el.getBoundingClientRect();
       setGuideRect({ top: r.top, left: r.left, width: r.width, height: r.height });
     };
-    measure();
-    const iv = window.setInterval(measure, 350);
-    window.addEventListener("resize", measure);
-    window.addEventListener("scroll", measure, true);
-    return () => {
-      window.clearInterval(iv);
-      window.removeEventListener("resize", measure);
-      window.removeEventListener("scroll", measure, true);
+    let raf = 0;
+    let last = "";
+    const loop = () => {
+      const el = document.getElementById(guideTarget);
+      if (el) {
+        const r = el.getBoundingClientRect();
+        const key = `${Math.round(r.top)}|${Math.round(r.left)}|${Math.round(r.width)}|${Math.round(r.height)}`;
+        if (key !== last) {
+          last = key;
+          setGuideRect({ top: r.top, left: r.left, width: r.width, height: r.height });
+        }
+      }
+      raf = window.requestAnimationFrame(loop);
     };
+    raf = window.requestAnimationFrame(loop);
+    return () => window.cancelAnimationFrame(raf);
   }, [guideTarget, stage]);
 
   /** Submitted screenshots in a beautiful grid, one per token. */
@@ -2480,7 +2487,7 @@ export function App() {
       // button; the next tap sends the submission.
       setMatchConfirmedFor(selectedToken);
       setGuideTarget("submit");
-      setGuideLabel("ধাপ ৪: এবার জমা দিন");
+      setGuideLabel("ধাপ ৪: জমা দিন");
       playGuideLine(`submit-${selectedToken}`, "/guide/guide-submit.mp3", true);
       return;
     }
@@ -3619,9 +3626,9 @@ export function App() {
           {guideLabel && (
             <div
               aria-hidden="true"
-              className="pop-in pointer-events-none fixed z-[61] max-w-[92vw] -translate-x-1/2 rounded-full border border-[var(--accent)]/60 bg-[#0b1233]/95 px-4 py-1.5 text-center text-sm font-bold text-[var(--accent)] shadow-[0_10px_30px_rgba(0,224,184,0.35)] backdrop-blur"
+              className="pop-in pointer-events-none fixed z-[61] max-w-[92vw] -translate-x-1/2 whitespace-nowrap rounded-full border border-[var(--accent)]/60 bg-[#0b1233]/95 px-3 py-1 text-center text-xs font-bold text-[var(--accent)] shadow-[0_8px_24px_rgba(0,224,184,0.3)] backdrop-blur"
               style={{
-                top: Math.max(8, guideRect.top - 48),
+                top: Math.max(8, guideRect.top - 42),
                 left: Math.min(
                   Math.max(guideRect.left + guideRect.width / 2, 120),
                   window.innerWidth - 120,
