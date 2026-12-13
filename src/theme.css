@@ -373,3 +373,27 @@ body {
     min-height: 2rem;
   }
 }
+
+/* ---- Responsive guardrails: every page fits every phone ---- */
+html, body {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+#root { width: 100%; max-width: 100%; overflow-x: clip; }
+*, *::before, *::after { box-sizing: border-box; }
+img, video, svg { max-width: 100%; }
+/* Inputs at 16px+ stop phones auto-zooming the page on focus,
+   which left the whole site looking big after submitting. */
+input, select, textarea { font-size: max(16px, 1rem); }
+.field { font-size: max(16px, 1.05rem); }
+.field-compact { font-size: 16px; }
+.panel, .holo-card, .token-chip { min-width: 0; max-width: 100%; }
+p, h1, h2, h3, li, dd, dt, button, a, span { overflow-wrap: break-word; }
+@media (max-width: 480px) {
+  .panel { border-radius: 20px; }
+  .holo-card { border-radius: 22px; }
+  .field { padding: 0.65rem 0.85rem; }
+}
