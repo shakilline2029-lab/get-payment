@@ -398,28 +398,29 @@ p, h1, h2, h3, li, dd, dt, button, a, span { overflow-wrap: break-word; }
   .field { padding: 0.65rem 0.85rem; }
 }
 
-/* Guideline highlight: glowing ring only, no popup, no dimming. */
+/* Guideline highlight: smooth glowing ring, no popup, no dimming. */
 .guide-ring-soft {
   border: 2.5px solid var(--accent);
   box-shadow:
-    0 0 0 4px rgba(0, 224, 184, 0.22),
-    0 0 30px rgba(0, 224, 184, 0.75),
-    0 0 80px rgba(34, 211, 238, 0.4),
-    inset 0 0 20px rgba(0, 224, 184, 0.14);
-  animation: guide-ring-soft-pulse 1.5s ease-in-out infinite;
-  transition: top 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.1),
-    left 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.1),
-    width 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.1),
-    height 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.1);
+    0 0 0 4px rgba(0, 224, 184, 0.18),
+    0 0 26px rgba(0, 224, 184, 0.65),
+    0 0 70px rgba(34, 211, 238, 0.35),
+    inset 0 0 18px rgba(0, 224, 184, 0.12);
+  animation: guide-ring-soft-pulse 2.4s ease-in-out infinite;
+  transition: top 0.45s cubic-bezier(0.22, 0.9, 0.28, 1),
+    left 0.45s cubic-bezier(0.22, 0.9, 0.28, 1),
+    width 0.45s cubic-bezier(0.22, 0.9, 0.28, 1),
+    height 0.45s cubic-bezier(0.22, 0.9, 0.28, 1);
+  will-change: top, left, width, height;
 }
 @keyframes guide-ring-soft-pulse {
   0%, 100% { border-color: var(--accent); }
   50% {
     border-color: var(--gold);
     box-shadow:
-      0 0 0 7px rgba(255, 201, 60, 0.2),
-      0 0 44px rgba(255, 201, 60, 0.85),
-      0 0 100px rgba(0, 224, 184, 0.45),
-      inset 0 0 26px rgba(255, 201, 60, 0.14);
+      0 0 0 6px rgba(255, 201, 60, 0.16),
+      0 0 38px rgba(255, 201, 60, 0.75),
+      0 0 90px rgba(0, 224, 184, 0.4),
+      inset 0 0 22px rgba(255, 201, 60, 0.12);
   }
 }
