@@ -720,6 +720,49 @@ export async function deletePaidSubmissions(args: {
   return { ok: true, deleted: snap.size };
 }
 
+function cleanDirectoryNames(raw: unknown[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    const name = String(item ?? "").trim().slice(0, 60);
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(name);
+    if (out.length >= 500) break;
+  }
+  return out;
+}
+
+/**
+ * Admin-only token name directory — the owner's verified token names,
+ * arranged in the admin panel for reference. NAMES ONLY: token values
+ * are login credentials and are never stored here or shown to users.
+ */
+export async function getTokenDirectory(args: {
+  pin: string;
+}): Promise<{ names: string[] }> {
+  await requireAdmin(args.pin);
+  const snap = await getDoc(doc(requireDb(), "settings", "tokenDirectory"));
+  if (!snap.exists()) return { names: [] };
+  const raw = snap.data().names;
+  return { names: cleanDirectoryNames(Array.isArray(raw) ? raw : []) };
+}
+
+export async function saveTokenDirectory(args: {
+  pin: string;
+  names: string[];
+}): Promise<{ ok: boolean; names: string[] }> {
+  await requireAdmin(args.pin);
+  const names = cleanDirectoryNames(args.names);
+  await setDoc(doc(requireDb(), "settings", "tokenDirectory"), {
+    names,
+    updatedAt: new Date().toISOString(),
+  });
+  return { ok: true, names };
+}
+
 export async function resetWeekData(args: {
   pin: string;
 }): Promise<{ ok: boolean; deleted: number }> {
