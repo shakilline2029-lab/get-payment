@@ -22,6 +22,7 @@ import {
   Eye,
   ImageUp,
   KeyRound,
+  Image as ImageIcon,
   Layers,
   Loader2,
   Lock,
@@ -73,6 +74,8 @@ interface BatchEntry {
   tokenName: string;
   coins: number;
   amountTaka: number;
+  /** Small preview of the submitted screenshot, for the grid. */
+  screenshot?: string;
 }
 
 /** Trim, drop empties, de-duplicate (case-insensitive), cap at 20. */
@@ -1802,6 +1805,25 @@ export function App() {
   });
   const [accountError, setAccountError] = useState("");
   const [stage, setStage] = useState<Stage>("entry");
+  /**
+   * Guideline without any popup: the guide tracks the user step by
+   * step, highlights the next option with a glowing ring and speaks
+   * only the important friendly lines automatically. The mic button
+   * at the top turns the voice on/off.
+   */
+  const [guideOn, setGuideOn] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("get-payment-guide-on") !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const [guideTarget, setGuideTarget] = useState<string | null>(null);
+  const [guideRect, setGuideRect] = useState<{
+    top: number; left: number; width: number; height: number;
+  } | null>(null);
+  const guideAudioRef = useRef<HTMLAudioElement | null>(null);
+  const guidePlayedRef = useRef<Set<string>>(new Set());
   const [coinsText, setCoinsText] = useState("");
   const [image, setImage] = useState<PreparedImage | null>(null);
   /** Replacement screenshot picked on the result card — saved only when
@@ -2228,6 +2250,144 @@ export function App() {
   }
 
 
+  function playGuideLine(key: string, src: string) {
+    if (!guideOn || guidePlayedRef.current.has(key)) return;
+    guidePlayedRef.current.add(key);
+    try {
+      guideAudioRef.current?.pause();
+      const audio = new Audio(src);
+      audio.volume = 1;
+      audio.preload = "auto";
+      guideAudioRef.current = audio;
+      void audio.play().catch(() => {
+        // Browser blocked sound before any tap; highlight still guides.
+        guidePlayedRef.current.delete(key);
+      });
+    } catch {
+      // Highlight still guides.
+    }
+  }
+
+  function toggleGuide() {
+    setGuideOn((on) => {
+      const next = !on;
+      try {
+        localStorage.setItem("get-payment-guide-on", next ? "1" : "0");
+      } catch {
+        // Preference simply will not persist.
+      }
+      if (!next) guideAudioRef.current?.pause();
+      return next;
+    });
+  }
+
+  // Track the user: highlight the next step, speak important lines.
+  useEffect(() => {
+    if (!hasAccount || editingAccount) {
+      setGuideTarget(null);
+      return;
+    }
+    if (stage === "entry") {
+      if (coins > 0 && image) {
+        // Important: match token name with screenshot, then submit.
+        setGuideTarget(multiToken ? "token-selector" : "screenshot");
+        playGuideLine(`match-${selectedToken}`, "/guide/guide-match.mp3");
+        const t = window.setTimeout(() => {
+          setGuideTarget("submit");
+          playGuideLine(`submit-${selectedToken}`, "/guide/guide-submit.mp3");
+        }, 7000);
+        return () => window.clearTimeout(t);
+      }
+      setGuideTarget(
+        multiToken && coins <= 0
+          ? "token-selector"
+          : coins <= 0
+            ? "coins"
+            : "screenshot",
+      );
+      return;
+    }
+    if (stage === "card") {
+      if (remainingTokens.length > 0) {
+        setGuideTarget("another-token");
+        playGuideLine(
+          `another-${batch.length}`,
+          "/guide/guide-another.mp3",
+        );
+      } else {
+        setGuideTarget("send-request");
+        playGuideLine(`send-${batch.length}`, "/guide/guide-send.mp3");
+      }
+      return;
+    }
+    setGuideTarget(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stage, coins, image, multiToken, selectedToken, remainingTokens.length, batch.length, hasAccount, editingAccount, guideOn]);
+
+  // Keep the highlight ring glued to the option while scrolling.
+  useEffect(() => {
+    if (!guideTarget) {
+      setGuideRect(null);
+      return;
+    }
+    const measure = () => {
+      const el = document.getElementById(guideTarget);
+      if (!el) {
+        setGuideRect(null);
+        return;
+      }
+      const r = el.getBoundingClientRect();
+      setGuideRect({ top: r.top, left: r.left, width: r.width, height: r.height });
+    };
+    measure();
+    const iv = window.setInterval(measure, 350);
+    window.addEventListener("resize", measure);
+    window.addEventListener("scroll", measure, true);
+    return () => {
+      window.clearInterval(iv);
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", measure, true);
+    };
+  }, [guideTarget, stage]);
+
+  /** Submitted screenshots in a beautiful grid, one per token. */
+  const screenshotGrid =
+    batch.length > 0 ? (
+      <div className="mt-4">
+        <p className="flex items-center gap-1.5 text-sm font-bold text-[var(--dim)]">
+          <ImageIcon className="h-4 w-4 text-[var(--accent)]" />
+          জমা দেওয়া স্ক্রিনশট ({bnNum(batch.length)}টি)
+        </p>
+        <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4">
+          {batch.map((e) => (
+            <figure
+              key={e.id}
+              className="pop-in overflow-hidden rounded-2xl border border-white/12 bg-black/30"
+            >
+              {e.screenshot ? (
+                <img
+                  src={e.screenshot}
+                  alt={`${e.tokenName}-এর স্ক্রিনশট`}
+                  className="aspect-[3/4] w-full object-cover object-top"
+                  loading="lazy"
+                />
+              ) : (
+                <span className="flex aspect-[3/4] w-full items-center justify-center text-[var(--dim)]">
+                  <ImageIcon className="h-7 w-7" />
+                </span>
+              )}
+              <figcaption className="px-2 py-1.5 text-center">
+                <span className="block truncate text-xs font-bold">{e.tokenName}</span>
+                <span className="num block text-[11px] font-semibold text-[var(--accent)]">
+                  {fmtCoins(e.coins)} কয়েন · ৳{fmtTaka(e.amountTaka)}
+                </span>
+              </figcaption>
+            </figure>
+          ))}
+        </div>
+      </div>
+    ) : null;
+
   /** Save first (screenshot + manual coins), play the 3D math reveal,
    *  then show the futuristic card. */
   async function handleSubmit() {
@@ -2274,6 +2434,7 @@ export function App() {
               tokenName: selectedToken,
               coins,
               amountTaka: result.amountTaka,
+              screenshot: image?.previewUrl,
             },
           ]);
           setStage("card");
@@ -2864,6 +3025,7 @@ export function App() {
               </div>
 
               {breakdownList}
+              {screenshotGrid}
               {multiToken && remainingTokens.length > 0 && (
                 <p className="pop-in mt-3 flex items-start gap-1.5 rounded-2xl border border-amber-400/40 bg-amber-400/10 px-3.5 py-2.5 text-sm font-semibold text-amber-200">
                   <Layers className="mt-0.5 h-4 w-4 shrink-0" />
@@ -3267,10 +3429,25 @@ export function App() {
             <span className="whitespace-nowrap text-base font-bold tracking-tight sm:text-xl">Get Payment</span>
           </button>
         </div>
+        <span className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleGuide}
+            aria-label={guideOn ? "গাইডলাইন ভয়েস বন্ধ করুন" : "গাইডলাইন ভয়েস চালু করুন"}
+            title={guideOn ? "গাইডলাইন ভয়েস বন্ধ করুন" : "গাইডলাইন ভয়েস চালু করুন"}
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition active:scale-95 ${
+              guideOn
+                ? "border-[var(--accent)]/60 bg-[var(--accent)]/15 text-[var(--accent)]"
+                : "border-[var(--border)] bg-black/25 text-[var(--dim)]"
+            }`}
+          >
+            {guideOn ? <Volume2 className="h-4.5 w-4.5" /> : <VolumeX className="h-4.5 w-4.5" />}
+          </button>
         <p className="enter-in enter-1 num flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border)] bg-black/25 px-2.5 py-1.5 text-xs font-bold sm:gap-2 sm:px-3.5 sm:text-sm">
           <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--wa)]" />
           1000 কয়েন / ৳10
         </p>
+        </span>
       </header>
 
       <main className="relative mx-auto w-full min-w-0 max-w-6xl px-3 pb-10 sm:px-6 sm:pb-14">
@@ -3353,6 +3530,20 @@ export function App() {
           </ul>
         </section>
       </main>
+
+      {/* Guideline highlight only — no popup, no dimming. */}
+      {guideRect && guideTarget && (
+        <div
+          aria-hidden="true"
+          className="guide-ring-soft pointer-events-none fixed z-[60] rounded-[22px]"
+          style={{
+            top: guideRect.top - 6,
+            left: guideRect.left - 6,
+            width: guideRect.width + 12,
+            height: guideRect.height + 12,
+          }}
+        />
+      )}
 
       {adminOpen && <AdminPanel onClose={() => setAdminOpen(false)} />}
     </div>
