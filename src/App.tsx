@@ -360,6 +360,30 @@ function tokenSuggestions(names: string[], query: string): string[] {
     .map((x) => x.name);
 }
 
+/**
+ * Auto-fix a token name: someone who writes only "4" (or "৪",
+ * "salmon 4") gets the full verified name "Salmon-4" automatically.
+ */
+function fixTokenName(name: string, directory: string[]): string {
+  const raw = name.trim();
+  if (!raw) return raw;
+  const norm = normalizeDigits(raw).toLowerCase().replace(/[\s_]+/g, "-");
+  const m = norm.match(/^(?:salmon-?)?(\d+)$/);
+  if (!m) {
+    const exact = directory.find((d) => d.toLowerCase() === raw.toLowerCase());
+    return exact ?? raw;
+  }
+  const num = m[1].replace(/^0+(?=\d)/, "");
+  const fromDirectory = directory.find((d) => {
+    const t = d.toLowerCase().match(/(\d+)$/)?.[1];
+    return t === num;
+  });
+  if (fromDirectory) return fromDirectory;
+  return directory.some((d) => d.toLowerCase().startsWith("salmon"))
+    ? `Salmon-${num}`
+    : raw;
+}
+
 /** Token name input with tap-to-fill suggestions (number-only typing). */
 function TokenNameField({
   id,
@@ -1859,6 +1883,26 @@ export function App() {
       alive = false;
     };
   }, []);
+  // Auto-fix saved token names like "4" -> "Salmon-4" once the
+  // verified directory is known.
+  useEffect(() => {
+    if (directoryNames.length === 0) return;
+    setProfile((p) => {
+      const fixed = cleanTokens(p.tokenNames.map((t) => fixTokenName(t, directoryNames)));
+      const selected = fixTokenName(p.selectedToken, directoryNames);
+      if (
+        fixed.join("|") === p.tokenNames.join("|") &&
+        selected === p.selectedToken
+      ) {
+        return p;
+      }
+      return { ...p, tokenNames: fixed, selectedToken: selected };
+    });
+    setBatch((prev) =>
+      prev.map((e) => ({ ...e, tokenName: fixTokenName(e.tokenName, directoryNames) })),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [directoryNames]);
   const [newTokenText, setNewTokenText] = useState("");
   const [savingToken, setSavingToken] = useState(false);
   const [formError, setFormError] = useState("");
@@ -1995,7 +2039,7 @@ export function App() {
         accountId: profile.accountId ?? undefined,
         accountToken: profile.accountToken || undefined,
         name: draft.name.trim(),
-        tokenNames: cleanTokens(draft.tokens),
+        tokenNames: cleanTokens(draft.tokens.map((t) => fixTokenName(t, directoryNames))),
         payoutNumber: normalizeNumber(draft.number),
         whatsappNumber: normalizeNumber(draft.whatsappNumber),
       }),
@@ -2110,7 +2154,7 @@ export function App() {
 
   /** Add one more token to the account, then select it for submission. */
   async function handleAddToken() {
-    const name = newTokenText.trim();
+    const name = fixTokenName(newTokenText, directoryNames);
     setFormError("");
     if (!name) {
       setFormError("নতুন টোকেনের নাম লিখুন।");
