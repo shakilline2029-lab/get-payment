@@ -1819,6 +1819,7 @@ export function App() {
     }
   });
   const [guideTarget, setGuideTarget] = useState<string | null>(null);
+  const [guideLabel, setGuideLabel] = useState<string>("");
   const [guideRect, setGuideRect] = useState<{
     top: number; left: number; width: number; height: number;
   } | null>(null);
@@ -2314,28 +2315,39 @@ export function App() {
         if (matchConfirmedFor === selectedToken) {
           // Match-check done by the user — now the submit guideline.
           setGuideTarget("submit");
+          setGuideLabel("ধাপ ৪: এবার জমা দিন");
         } else {
           // Important: match token name with screenshot. The guide
           // stays on this guideline until the user completes it by
           // tapping the submit button; only then the next guideline.
           setGuideTarget(multiToken ? "token-selector" : "screenshot");
+          setGuideLabel("ধাপ ৩: বন্ধু, মিলিয়ে নাও");
           playGuideLine(`match-${selectedToken}`, "/guide/guide-match.mp3");
         }
         return;
       }
-      // The guideline starts from the coin submission itself.
-      setGuideTarget(coins <= 0 ? "coins" : "screenshot");
+      // The guideline starts from the coin submission itself,
+      // step by step, wherever the user currently is.
+      if (coins <= 0) {
+        setGuideTarget("coins");
+        setGuideLabel("কয়েন জমা দিন — ধাপ ১: আপনার কয়েনগুলো সংখ্যায় লিখুন");
+      } else {
+        setGuideTarget("screenshot");
+        setGuideLabel("ধাপ ২: স্ক্রিনশটটা দিন");
+      }
       return;
     }
     if (stage === "card") {
       if (remainingTokens.length > 0) {
         setGuideTarget("another-token");
+        setGuideLabel("আরো টোকেন থাকলে একইভাবে দিন");
         playGuideLine(
           `another-${batch.length}`,
           "/guide/guide-another.mp3",
         );
       } else {
         setGuideTarget("send-request");
+        setGuideLabel("শেষ ধাপ: অ্যাডমিনকে পাঠান");
         playGuideLine(`send-${batch.length}`, "/guide/guide-send.mp3");
       }
       return;
@@ -2438,6 +2450,7 @@ export function App() {
       // button; the next tap sends the submission.
       setMatchConfirmedFor(selectedToken);
       setGuideTarget("submit");
+      setGuideLabel("ধাপ ৪: এবার জমা দিন");
       playGuideLine(`submit-${selectedToken}`, "/guide/guide-submit.mp3", true);
       return;
     }
@@ -3562,16 +3575,33 @@ export function App() {
 
       {/* Guideline highlight only — no popup, no dimming. */}
       {guideRect && guideTarget && (
-        <div
-          aria-hidden="true"
-          className="guide-ring-soft pointer-events-none fixed z-[60] rounded-[22px]"
-          style={{
-            top: guideRect.top - 6,
-            left: guideRect.left - 6,
-            width: guideRect.width + 12,
-            height: guideRect.height + 12,
-          }}
-        />
+        <>
+          <div
+            aria-hidden="true"
+            className="guide-ring-soft pointer-events-none fixed z-[60] rounded-[22px]"
+            style={{
+              top: guideRect.top - 6,
+              left: guideRect.left - 6,
+              width: guideRect.width + 12,
+              height: guideRect.height + 12,
+            }}
+          />
+          {guideLabel && (
+            <div
+              aria-hidden="true"
+              className="pop-in pointer-events-none fixed z-[61] max-w-[92vw] -translate-x-1/2 rounded-full border border-[var(--accent)]/60 bg-[#0b1233]/95 px-4 py-1.5 text-center text-sm font-bold text-[var(--accent)] shadow-[0_10px_30px_rgba(0,224,184,0.35)] backdrop-blur"
+              style={{
+                top: Math.max(8, guideRect.top - 48),
+                left: Math.min(
+                  Math.max(guideRect.left + guideRect.width / 2, 120),
+                  window.innerWidth - 120,
+                ),
+              }}
+            >
+              {guideLabel}
+            </div>
+          )}
+        </>
       )}
 
       {adminOpen && <AdminPanel onClose={() => setAdminOpen(false)} />}
