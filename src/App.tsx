@@ -2277,9 +2277,31 @@ export function App() {
     }
   }
 
-  // First tap anywhere unlocks sound and plays any pending line.
+  // Any tap or keypress unlocks sound and plays any pending line,
+  // so the guideline voice is always heard.
   useEffect(() => {
     const unlock = () => {
+      // Unlock every guide clip inside this user gesture.
+      for (const src of [
+        "/guide/guide-coins.mp3",
+        "/guide/guide-screenshot.mp3",
+        "/guide/guide-match.mp3",
+        "/guide/guide-submit.mp3",
+        "/guide/guide-another.mp3",
+        "/guide/guide-send.mp3",
+      ]) {
+        try {
+          const a = new Audio(src);
+          a.muted = true;
+          a.preload = "auto";
+          void a.play().then(() => {
+            a.pause();
+            a.currentTime = 0;
+          }).catch(() => {});
+        } catch {
+          // Ignore; pending retry below still applies.
+        }
+      }
       const pending = guidePendingRef.current;
       if (pending && guideOn) {
         guidePendingRef.current = null;
@@ -2287,7 +2309,13 @@ export function App() {
       }
     };
     window.addEventListener("pointerdown", unlock);
-    return () => window.removeEventListener("pointerdown", unlock);
+    window.addEventListener("keydown", unlock);
+    window.addEventListener("touchstart", unlock, { passive: true });
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+      window.removeEventListener("touchstart", unlock);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [guideOn]);
 
@@ -2331,9 +2359,11 @@ export function App() {
       if (coins <= 0) {
         setGuideTarget("coins");
         setGuideLabel("কয়েন জমা দিন — ধাপ ১: আপনার কয়েনগুলো সংখ্যায় লিখুন");
+        playGuideLine(`coins-${selectedToken}-${batch.length}`, "/guide/guide-coins.mp3");
       } else {
         setGuideTarget("screenshot");
         setGuideLabel("ধাপ ২: স্ক্রিনশটটা দিন");
+        playGuideLine(`screenshot-${selectedToken}`, "/guide/guide-screenshot.mp3");
       }
       return;
     }
