@@ -203,7 +203,6 @@ function isAccountComplete(p: Profile): boolean {
     p.name.trim() !== "" &&
     p.tokenNames.length > 0 &&
     isBdMobile(p.number) &&
-    isBdMobile(p.whatsappNumber) &&
     p.accountId !== null &&
     p.accountToken !== ""
   );
@@ -2118,10 +2117,6 @@ export function App() {
       setAccountError("সঠিক ১১ ডিজিটের বিকাশ নম্বর দিন (01 দিয়ে শুরু)।");
       return;
     }
-    if (!isBdMobile(draft.whatsappNumber)) {
-      setAccountError("সঠিক ১১ ডিজিটের হোয়াটসঅ্যাপ নম্বর দিন (01 দিয়ে শুরু)।");
-      return;
-    }
     saveAccount.mutate();
   }
 
@@ -2411,24 +2406,20 @@ export function App() {
       if (multiToken && !tokenChosen && coins <= 0 && !image) {
         setGuideTarget("token-selector");
         setGuideLabel("ধাপ ১: টোকেন সিলেক্ট করুন");
-        playGuideLine(`token-${batch.length}`, "/guide/guide-token.mp3");
         return;
       }
       if (coins <= 0) {
         setGuideTarget("coins");
         setGuideLabel(`ধাপ ${bnNum(base + 1)}: কয়েন লিখুন`);
-        playGuideLine(`coins-${selectedToken}-${batch.length}`, "/guide/guide-coins.mp3");
         return;
       }
       if (!image) {
         setGuideTarget("screenshot");
         setGuideLabel(`ধাপ ${bnNum(base + 2)}: স্ক্রিনশট দিন`);
-        playGuideLine(`screenshot-${selectedToken}`, "/guide/guide-screenshot.mp3");
         return;
       }
       setGuideTarget("submit");
       setGuideLabel(`ধাপ ${bnNum(base + 3)}: জমা দিন`);
-      playGuideLine(`submit-${selectedToken}`, "/guide/guide-submit.mp3");
       return;
     }
     if (stage === "card") {
@@ -2456,7 +2447,7 @@ export function App() {
     if (!guideTarget || guidePrevTargetRef.current === guideTarget) return;
     guidePrevTargetRef.current = guideTarget;
     const el = document.getElementById(guideTarget);
-    el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    el?.scrollIntoView({ behavior: "auto", block: "center" });
   }, [guideTarget]);
 
   // Keep the highlight ring glued to the option while scrolling.
@@ -2949,22 +2940,6 @@ export function App() {
         name="payoutNumber" maxLength={20}
         value={draft.number}
         onChange={(e) => setDraft((d) => ({ ...d, number: e.target.value }))}
-        placeholder="01XXXXXXXXX"
-        inputMode="tel"
-        autoComplete="tel"
-        className="field field-compact num mt-1 tracking-wider"
-      />
-
-      <label htmlFor="account-whatsapp" className="mt-3 block text-xs font-bold text-[var(--dim)] sm:mt-4 sm:text-sm">
-        হোয়াটসঅ্যাপ নম্বর
-      </label>
-      <input
-        id="account-whatsapp"
-        name="whatsappNumber" maxLength={20}
-        value={draft.whatsappNumber}
-        onChange={(e) =>
-          setDraft((d) => ({ ...d, whatsappNumber: e.target.value }))
-        }
         placeholder="01XXXXXXXXX"
         inputMode="tel"
         autoComplete="tel"
