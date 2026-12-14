@@ -298,9 +298,7 @@ export async function saveAccount(args: {
   if (!isBdMobile(number)) {
     return { ok: false, code: "bad_number", account: null, accountToken: "" };
   }
-  if (!isBdMobile(whatsapp)) {
-    return { ok: false, code: "bad_whatsapp", account: null, accountToken: "" };
-  }
+  // WhatsApp number is optional at signup.
   const db = requireDb();
   const uid = await ensureAuth();
   const values = {
