@@ -3251,6 +3251,45 @@ export function App() {
           )}
 
 
+          {/* Step buttons: coin -> screenshot -> submit, in order. */}
+          <div className="mb-4 flex items-center gap-1.5" aria-label="ধাপসমূহ">
+            {[
+              ...(multiToken
+                ? [{ id: "token-selector", label: "টোকেন", done: tokenChosen }]
+                : []),
+              { id: "coins", label: "কয়েন", done: coins > 0 && coinsSettled },
+              { id: "screenshot", label: "স্ক্রিনশট", done: Boolean(image) },
+              { id: "submit", label: "জমা দিন", done: false },
+            ].map((step, i, arr) => {
+              const active = guideTarget === step.id;
+              return (
+                <span key={step.id} className="flex min-w-0 flex-1 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      document
+                        .getElementById(step.id)
+                        ?.scrollIntoView({ behavior: "auto", block: "center" })
+                    }
+                    className={`flex w-full min-w-0 items-center justify-center gap-1 truncate rounded-full px-2 py-2 text-sm font-bold transition ${
+                      active
+                        ? "bg-sky-400 text-white shadow-[0_10px_24px_rgba(56,189,248,0.55)]"
+                        : step.done
+                          ? "bg-emerald-400/20 text-emerald-300"
+                          : "bg-white/8 text-[var(--dim)]"
+                    }`}
+                  >
+                    {step.done && !active ? "✓ " : `${bnNum(i + 1)}. `}
+                    {step.label}
+                  </button>
+                  {i < arr.length - 1 && (
+                    <span className="shrink-0 font-bold text-[var(--dim)]">›</span>
+                  )}
+                </span>
+              );
+            })}
+          </div>
+
           {/* Token selector — only when the user holds more than one
               token. A single-token user never sees a select option. */}
           {multiToken && (
