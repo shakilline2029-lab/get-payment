@@ -1843,8 +1843,8 @@ export function App() {
       return true;
     }
   });
-  const [guideTarget, setGuideTarget] = useState<string | null>(null);
-  const [guideLabel, setGuideLabel] = useState<string>("");
+  const [guideTarget, setGuideTarget] = useState<string | null>("coins");
+  const [guideLabel, setGuideLabel] = useState<string>("ধাপ ১: কয়েন লিখুন");
   const [guideRect, setGuideRect] = useState<{
     top: number; left: number; width: number; height: number;
   } | null>(null);
@@ -2449,6 +2449,15 @@ export function App() {
     setGuideTarget(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stage, coins, image, multiToken, selectedToken, remainingTokens.length, batch.length, hasAccount, editingAccount, guideOn, matchConfirmedFor]);
+
+  // Auto-scroll to the current step the moment it changes.
+  const guidePrevTargetRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!guideTarget || guidePrevTargetRef.current === guideTarget) return;
+    guidePrevTargetRef.current = guideTarget;
+    const el = document.getElementById(guideTarget);
+    el?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [guideTarget]);
 
   // Keep the highlight ring glued to the option while scrolling.
   useEffect(() => {
