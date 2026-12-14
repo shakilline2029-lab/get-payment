@@ -22,6 +22,7 @@ import {
   Eye,
   ImageUp,
   KeyRound,
+  Heart,
   Image as ImageIcon,
   Layers,
   Loader2,
@@ -3032,6 +3033,65 @@ export function App() {
         </div>
       )}
 
+      {/* Personal dashboard + premium rate + quick actions */}
+      <div id="dashboard" className="panel pop-in relative mb-4 overflow-hidden p-4 sm:p-5">
+        <span className="absolute right-4 top-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-400 shadow-[0_12px_30px_rgba(56,189,248,0.55)]">
+          <Heart className="h-7 w-7 fill-white text-white" />
+        </span>
+        <p className="flex items-center gap-2 text-base font-bold sm:text-lg">
+          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-400/20 text-emerald-300">
+            <User className="h-4 w-4" />
+          </span>
+          আপনার পার্সোনাল ড্যাশবোর্ড
+        </p>
+        <div className="mt-3 space-y-1.5 text-sm font-semibold sm:text-base">
+          <p className="flex flex-wrap items-center gap-2">
+            <span className="rounded-md bg-violet-500/80 px-1.5 py-0.5 text-xs font-bold text-white">ID</span>
+            <span className="min-w-0 truncate">{profile.name}</span>
+            <span className="text-[var(--dim)]">· {bnNum(profile.tokenNames.length)}টি টোকেন</span>
+          </p>
+          <p className="flex items-center gap-2">
+            🤝 স্ট্যাটাস: <span className="font-bold text-emerald-300">Active</span>
+            <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-400" />
+          </p>
+          <p className="num">🪙 আজ জমা: {fmtCoins(batchCoins)} Coins</p>
+          <p className="num">💵 আজকের প্রাপ্য: ৳{fmtTaka(batchAmount)}</p>
+        </div>
+        <div className="mt-4 rounded-2xl border border-[var(--gold)]/40 bg-[var(--gold)]/10 px-4 py-3">
+          <p className="flex items-center gap-2 font-bold text-[var(--gold)]">
+            <span className="rounded-full bg-rose-500 px-2 py-0.5 text-[11px] font-bold text-white">VIP</span>
+            আজকের রেট — সবার জন্য ফিক্সড প্রিমিয়াম
+          </p>
+          <p className="num mt-1.5 text-sm font-semibold sm:text-base">
+            🟢 ১০০০ কয়েন = ৳১০ &nbsp;·&nbsp; 🟡 যত কয়েনই হোক, একই রেট &nbsp;·&nbsp; 🟠 পেমেন্ট রাত ৮টায়
+          </p>
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          {[
+            { label: "কয়েন জমা দিন", action: () => document.getElementById("coins")?.scrollIntoView({ behavior: "smooth", block: "center" }) },
+            { label: "আজকের রেট", action: () => document.getElementById("dashboard")?.scrollIntoView({ behavior: "smooth", block: "center" }) },
+            { label: "ড্যাশবোর্ড", action: () => document.getElementById("dashboard")?.scrollIntoView({ behavior: "smooth", block: "start" }) },
+          ].map((b) => (
+            <button
+              key={b.label}
+              type="button"
+              onClick={b.action}
+              className="rounded-2xl bg-[#1c2547] px-4 py-3 font-bold tracking-wide text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] transition active:scale-[0.98]"
+            >
+              {b.label}
+            </button>
+          ))}
+          <a
+            href={`https://wa.me/${ADMIN_WHATSAPP}`}
+            target="_blank"
+            rel="noreferrer"
+            className="flex items-center justify-center rounded-2xl bg-sky-500 px-4 py-3 font-bold tracking-wide text-white shadow-[0_12px_28px_rgba(56,189,248,0.4)] transition active:scale-[0.98]"
+          >
+            সাপোর্ট
+          </a>
+        </div>
+      </div>
+
       {stage === "sent" ? (
         <div className="panel pop-in p-5 text-center sm:p-8">
           <svg viewBox="0 0 52 52" className="mx-auto h-16 w-16" aria-hidden="true">
@@ -3703,6 +3763,15 @@ export function App() {
           )}
         </>
       )}
+
+      <button
+        type="button"
+        aria-label="ভালোবাসা"
+        onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+        className="fixed bottom-5 right-5 z-[55] flex h-14 w-14 items-center justify-center rounded-[20px] bg-sky-400 shadow-[0_16px_38px_rgba(56,189,248,0.6)] transition active:scale-95"
+      >
+        <Heart className="h-8 w-8 fill-white text-white" />
+      </button>
 
       {adminOpen && <AdminPanel onClose={() => setAdminOpen(false)} />}
     </div>
