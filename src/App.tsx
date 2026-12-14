@@ -2497,281 +2497,36 @@ export function App() {
   /** Submitted screenshots in a beautiful grid, one per token. */
   const screenshotGrid =
     batch.length > 0 ? (
-      <div className="mt-4">
-        <p className="flex items-center gap-1.5 text-sm font-bold text-[var(--dim)]">
-          <ImageIcon className="h-4 w-4 text-[var(--accent)]" />
-          জমা দেওয়া স্ক্রিনশট ({bnNum(batch.length)}টি)
-        </p>
-        <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4">
-          {batch.map((e) => (
-            <figure
-              key={e.id}
-              className="pop-in overflow-hidden rounded-2xl border border-white/12 bg-black/30"
-            >
-              {e.screenshot ? (
-                <img
-                  src={e.screenshot}
-                  alt={`${e.tokenName}-এর স্ক্রিনশট`}
-                  className="aspect-[3/4] w-full object-cover object-top"
-                  loading="lazy"
-                />
-              ) : (
-                <span className="flex aspect-[3/4] w-full items-center justify-center text-[var(--dim)]">
-                  <ImageIcon className="h-7 w-7" />
-                </span>
-              )}
-              <figcaption className="px-2 py-1.5 text-center">
-                <span className="block truncate text-xs font-bold">{e.tokenName}</span>
-                <span className="num block text-[11px] font-semibold text-[var(--accent)]">
-                  {fmtCoins(e.coins)} কয়েন · ৳{fmtTaka(e.amountTaka)}
-                </span>
-              </figcaption>
-            </figure>
-          ))}
-        </div>
+      <div
+        className="mt-3 grid gap-1.5"
+        style={{
+          gridTemplateColumns: `repeat(${Math.min(batch.length, 4)}, minmax(0, 1fr))`,
+        }}
+      >
+        {batch.map((e) => (
+          <figure
+            key={e.id}
+            className="relative overflow-hidden rounded-xl border border-white/15 bg-black/30"
+          >
+            {e.screenshot ? (
+              <img
+                src={e.screenshot}
+                alt={`${e.tokenName} স্ক্রিনশট`}
+                className="aspect-[4/3] w-full object-cover object-top"
+              />
+            ) : (
+              <span className="flex aspect-[4/3] w-full items-center justify-center text-[var(--dim)]">
+                <ImageIcon className="h-5 w-5" />
+              </span>
+            )}
+            <figcaption className="num absolute inset-x-0 bottom-0 truncate bg-black/65 px-1.5 py-0.5 text-[10px] font-bold leading-tight text-white">
+              {e.tokenName} · {fmtCoins(e.coins)}
+            </figcaption>
+          </figure>
+        ))}
       </div>
     ) : null;
 
-  /** Save first (screenshot + manual coins), play the 3D math reveal,
-   *  then show the futuristic card. */
-  async function handleSubmit() {
-    setFormError("");
-    if (submitWindow(new Date()).status === "closed") {
-      setFormError("জমা বন্ধ আছে — রাত ১২টার পর আবার জমা দিতে পারবেন।");
-      return;
-    }
-    if (coins <= 0) {
-      setFormError("কত কয়েন করেছেন, সেই সংখ্যাটা লিখুন।");
-      return;
-    }
-    if (!image) {
-      setFormError("স্ক্রিনশটটা জমা দিন।");
-      return;
-    }
-    if (!selectedToken) {
-      setFormError("টোকেন নেম লিখুন।");
-      return;
-    }
-    if (!isBdMobile(profile.number)) {
-      setFormError("সঠিক ১১ ডিজিটের বিকাশ নম্বর দিন (01 দিয়ে শুরু)।");
-      return;
-    }
-    await doSubmit();
-  }
-
-  async function doSubmit() {
-    setStage("calculating");
-    const started = Date.now();
-    try {
-      const result = await submit.mutateAsync();
-      const wait = Math.max(0, 1700 - (Date.now() - started));
-      window.setTimeout(() => {
-        if (result.ok) {
-          setSubmissionId(result.id);
-          setSavedAmount(result.amountTaka);
-          // This token joins today's combined request; the card and
-          // the WhatsApp message always show the running total.
-          setBatch((prev) => [
-            ...prev.filter((e) => e.id !== result.id),
-            {
-              id: result.id,
-              tokenName: selectedToken,
-              coins,
-              amountTaka: result.amountTaka,
-              screenshot: image?.previewUrl,
-            },
-          ]);
-          setStage("card");
-        } else {
-          setStage("entry");
-          setFormError(
-            result.code === "closed"
-              ? "জমা বন্ধ আছে — রাত ১২টার পর আবার জমা দিতে পারবেন।"
-              : result.code === "duplicate"
-              ? "এই স্ক্রিনশটটি ইতিমধ্যে জমা দেওয়া হয়েছে। একই স্ক্রিনশট আবার দিলে পেমেন্ট হবে না."
-              : result.code === "image_too_large"
-                ? "স্ক্রিনশটটা অনেক বড় — ছবিটা ছোট করে (বা ক্রপ করে) আবার দিন।"
-              : result.code === "too_many_attempts"
-                ? "কিছুক্ষণ পরে আবার চেষ্টা করুন।"
-                : result.code === "bad_number"
-                  ? "সঠিক ১১ ডিজিটের বিকাশ নম্বর দিন (01 দিয়ে শুরু)।"
-                  : "জমা দেওয়া যায়নি। আবার চেষ্টা করুন।",
-          );
-        }
-      }, wait);
-    } catch {
-      setStage("entry");
-      setFormError("জমা দেওয়া যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।");
-    }
-  }
-
-  /**
-   * Card edits save first, then WhatsApp opens with ONE combined
-   * request: every token submitted today, listed separately, with the
-   * total coins and total Taka added together.
-   */
-  async function handleSendRequest() {
-    if (sendInFlightRef.current) return;
-    setFormError("");
-    if (!selectedToken) {
-      setFormError("টোকেন নেম লিখুন।");
-      return;
-    }
-    if (!isBdMobile(profile.number)) {
-      setFormError("সঠিক ১১ ডিজিটের বিকাশ নম্বর দিন (01 দিয়ে শুরু)।");
-      return;
-    }
-    // A single-token user may still rename the token on the card.
-    const entries: BatchEntry[] =
-      batch.length > 0
-        ? batch.map((e) =>
-            !multiToken && e.id === submissionId
-              ? { ...e, tokenName: selectedToken }
-              : e,
-          )
-        : submissionId
-          ? [
-              {
-                id: submissionId,
-                tokenName: selectedToken,
-                coins,
-                amountTaka: savedAmount || liveAmount,
-              },
-            ]
-          : [];
-    if (entries.length === 0) {
-      setFormError("আগে কয়েন জমা দিন।");
-      return;
-    }
-    sendInFlightRef.current = true;
-    setSending(true);
-    try {
-      // Save FIRST (bKash number on every entry, a renamed single
-      // token, and a replaced screenshot on the latest entry) —
-      // WhatsApp opens only after every save succeeds.
-      for (const entry of entries) {
-        const result = await updateDetails.mutateAsync({
-          id: entry.id,
-          tokenName: entry.tokenName,
-          replacement: entry.id === submissionId ? cardImage : null,
-        });
-        if (!result.ok) {
-          setFormError(
-            result.code === "duplicate"
-              ? "এই স্ক্রিনশটটি ইতিমধ্যে জমা দেওয়া হয়েছে। একই স্ক্রিনশট আবার দিলে পেমেন্ট হবে না."
-              : result.code === "image_too_large"
-                ? "স্ক্রিনশটটা অনেক বড় — ছবিটা ছোট করে (বা ক্রপ করে) আবার দিন।"
-                : result.code === "bad_number"
-                  ? "সঠিক ১১ ডিজিটের বিকাশ নম্বর দিন (01 দিয়ে শুরু)।"
-                  : "সেভ করা যায়নি। আবার চেষ্টা করুন।",
-          );
-          // A blocked replacement is dropped — the old screenshot stays.
-          if (result.code === "duplicate" || result.code === "image_too_large") {
-            setCardImage(null);
-          }
-          return;
-        }
-      }
-      if (cardImage) {
-        setImage(cardImage);
-        setCardImage(null);
-      }
-      setBatch(entries);
-      window.open(whatsappUrl(entries), "_blank", "noopener");
-      setStage("sent");
-    } catch {
-      setFormError("পাঠানো যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।");
-    } finally {
-      sendInFlightRef.current = false;
-      setSending(false);
-    }
-  }
-
-  function reset() {
-    setStage("entry");
-    setCoinsText("");
-    setImage(null);
-    setCardImage(null);
-    setSubmissionId(null);
-    setSavedAmount(0);
-    setBatch([]);
-    setAddingToken(false);
-    setNewTokenText("");
-    setFormError("");
-  }
-
-  /** Secret admin entry: press and hold the logo until the lock appears. */
-  function startLogoHold(e: PointerEvent<HTMLButtonElement>) {
-    try {
-      (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
-    } catch {
-      // Pointer capture is a nicety only.
-    }
-    cancelLogoHold();
-    setHoldingLogo(true);
-    holdTimerRef.current = window.setTimeout(() => {
-      holdTimerRef.current = null;
-      setHoldingLogo(false);
-      try {
-        navigator.vibrate?.(40);
-      } catch {
-        // Vibration is a nicety only.
-      }
-      setAdminOpen(true);
-    }, 3000);
-  }
-
-  function cancelLogoHold() {
-    if (holdTimerRef.current !== null) {
-      window.clearTimeout(holdTimerRef.current);
-      holdTimerRef.current = null;
-    }
-    setHoldingLogo(false);
-  }
-
-  const countdownText =
-    secondsLeft === null
-      ? null
-      : `${bnNum(Math.floor(secondsLeft / 3600))} ঘণ্টা ${bnNum(
-          Math.floor((secondsLeft % 3600) / 60),
-        )} মিনিট`;
-
-  const infoPoints = [
-    {
-      icon: Clock3,
-      title: "রাত ৮টার মধ্যে পেমেন্ট",
-      text: countdownText
-        ? `আজকের পেমেন্টের আর বাকি ${countdownText}।`
-        : "আজকের রিকোয়েস্টের পেমেন্ট রাত ৮টার মধ্যে।",
-    },
-    {
-      icon: Coins,
-      title: "রেট নির্দিষ্ট",
-      text: "1,000 কয়েন = ৳10 — কেউ বদলাতে পারবে না।",
-    },
-    {
-      icon: Camera,
-      title: "কয়েন লিখুন, স্ক্রিনশট দিন",
-      text: "কত কয়েন করেছেন নিজে লিখুন, সাথে History স্ক্রিনশটটা জমা দিন।",
-    },
-    {
-      icon: AlertTriangle,
-      title: "একই স্ক্রিনশট দুইবার নয়",
-      text: "একই স্ক্রিনশট আবার দিলে পেমেন্ট হবে না।",
-    },
-    {
-      icon: Layers,
-      title: "একাধিক টোকেন?",
-      text: "এক অ্যাকাউন্টে অনেক টোকেন যোগ করা যায়। টোকেন সিলেক্ট করে আলাদা আলাদা জমা দিন।",
-    },
-    {
-      icon: MessageCircle,
-      title: "Send Payment Request",
-      text: "সব টোকেনের কয়েন যোগ করে একসাথে রিকোয়েস্ট অ্যাডমিনের হোয়াটসঅ্যাপে যাবে।",
-    },
-  ];
-
-  /** Per-token breakdown of today's combined request (2+ entries). */
   const breakdownList =
     batch.length > 1 ? (
       <ul className="mt-4 space-y-2" aria-label="টোকেন অনুযায়ী হিসাব">
@@ -3129,7 +2884,7 @@ export function App() {
             aria-label="স্ক্রিনশট বদলান"
             className="hidden"
           />
-          <div id="result-card" className="holo-card pop-in p-5 sm:p-7">
+          <div id="result-card" className="holo-card pop-in p-4 sm:p-5">
             <div className="relative z-10">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
@@ -3138,7 +2893,7 @@ export function App() {
                       ? `মোট প্রাপ্য অ্যামাউন্ট (${bnNum(batch.length)}টি টোকেন)`
                       : "প্রাপ্য অ্যামাউন্ট"}
                   </p>
-                  <p className="accent-text amount-glow num text-[clamp(2rem,11vw,3.75rem)] font-bold leading-tight">
+                  <p className="accent-text amount-glow num text-[clamp(1.7rem,9vw,2.6rem)] font-bold leading-tight">
                     ৳
                     <CountUp
                       value={batch.length > 0 ? batchAmount : savedAmount || liveAmount}
@@ -3171,63 +2926,14 @@ export function App() {
               {breakdownList}
               {screenshotGrid}
               {multiToken && remainingTokens.length > 0 && (
-                <p className="pop-in mt-3 flex items-start gap-1.5 rounded-2xl border border-amber-400/40 bg-amber-400/10 px-3.5 py-2.5 text-sm font-semibold text-amber-200">
-                  <Layers className="mt-0.5 h-4 w-4 shrink-0" />
-                  <span>
-                    আরও {bnNum(remainingTokens.length)}টি টোকেন বাকি আছে:{" "}
-                    {remainingTokens.join(", ")}। সব জমা দিয়ে তারপর একসাথে
-                    পেমেন্ট রিকোয়েস্ট পাঠান।
-                  </span>
+                <p className="num mt-2 truncate rounded-xl border border-amber-400/40 bg-amber-400/10 px-3 py-1.5 text-xs font-bold text-amber-200">
+                  বাকি {bnNum(remainingTokens.length)}টি: {remainingTokens.join(", ")}
                 </p>
-              )}
-
-              <dl className="mt-5 space-y-3">
-                <div className="flex items-center justify-between gap-3 rounded-2xl bg-black/25 px-4 py-3">
-                  <dt className="flex items-center gap-1.5 text-sm font-bold text-[var(--dim)]">
-                    <User className="h-4 w-4" /> নাম
-                  </dt>
-                  <dd className="min-w-0 truncate text-right font-bold">{profile.name}</dd>
-                </div>
-                <div className="flex items-center justify-between gap-3 rounded-2xl bg-black/25 px-4 py-3">
-                  <dt className="flex items-center gap-1.5 text-sm font-bold text-[var(--dim)]">
-                    <MessageCircle className="h-4 w-4 text-[var(--wa)]" /> হোয়াটসঅ্যাপ
-                  </dt>
-                  <dd className="num min-w-0 truncate text-right font-bold tracking-wide">
-                    {normalizeNumber(profile.whatsappNumber)}
-                  </dd>
-                </div>
-              </dl>
-
-              {!multiToken && (
-                <>
-                  <label
-                    htmlFor="card-token"
-                    className="mt-4 flex items-center gap-1 text-sm font-bold text-[var(--dim)]"
-                  >
-                    <KeyRound className="h-4 w-4" /> টোকেন নেম
-                    <Pencil className="h-3.5 w-3.5" />
-                  </label>
-                  <input
-                    id="card-token"
-                    name="tokenName" maxLength={60}
-                    value={selectedToken}
-                    onChange={(e) =>
-                      setProfile((p) => ({
-                        ...p,
-                        tokenNames: [e.target.value],
-                        selectedToken: e.target.value,
-                      }))
-                    }
-                    placeholder="টোকেন নেম"
-                    autoComplete="off"
-                    className="field mt-1"
-                  />
-                </>
               )}
 
               <label
                 htmlFor="card-number"
-                className="mt-4 flex items-center gap-1 text-sm font-bold text-[var(--dim)]"
+                className="mt-3 flex items-center gap-1 text-xs font-bold text-[var(--dim)]"
               >
                 <Wallet className="h-4 w-4 text-pink-300" /> বিকাশ নম্বর
                 <Pencil className="h-3.5 w-3.5" />
@@ -3242,13 +2948,11 @@ export function App() {
                 placeholder="01XXXXXXXXX"
                 inputMode="tel"
                 autoComplete="tel"
-                className="field num mt-1 tracking-wider"
+                className="field num mt-1 !py-2 tracking-wider"
               />
-              <p className="mt-2 flex items-center gap-1.5 text-sm font-semibold text-[var(--wa)]">
+              <p className="mt-2 flex items-center gap-1.5 text-xs font-bold text-[var(--wa)]">
                 <BadgeCheck className="h-4 w-4" />
-                {batch.length > 1
-                  ? `${bnNum(batch.length)}টি টোকেন জমা হয়েছে — রাত ৮টার মধ্যে পেমেন্ট পাবেন`
-                  : "জমা হয়েছে — রাত ৮টার মধ্যে পেমেন্ট পাবেন"}
+                জমা হয়েছে ✓ রাত ৮টায় পেমেন্ট
               </p>
             </div>
           </div>
@@ -3277,11 +2981,6 @@ export function App() {
             )}
             {sending ? "পাঠানো হচ্ছে…" : "Send Payment Request"}
           </button>
-          <p className="mt-2 text-center text-sm text-[var(--dim)]">
-            {batch.length > 1
-              ? "বাটন চাপলেই সব টোকেনের হিসাব যোগ করে একসাথে অ্যাডমিনের হোয়াটসঅ্যাপে রিকোয়েস্ট যাবে"
-              : "বাটন চাপলেই অ্যাডমিনের হোয়াটসঅ্যাপে রিকোয়েস্ট যাবে"}
-          </p>
           {remainingTokens.length === 0 && anotherTokenButton}
         </div>
       ) : windowState.status === "closed" ? (
