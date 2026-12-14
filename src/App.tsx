@@ -3304,7 +3304,7 @@ export function App() {
           {/* Token selector — only when the user holds more than one
               token. A single-token user never sees a select option. */}
           {multiToken && wizardStep === "token" && (
-            <div className="mb-4 pop-in">
+            <div className="mb-4 wizard-in">
               <p className="flex items-center gap-1.5 text-sm font-bold text-[var(--dim)]">
                 <Layers className="h-4 w-4 text-[var(--accent)]" />
                 কোন টোকেনের কয়েন জমা দিচ্ছেন?
@@ -3376,7 +3376,7 @@ export function App() {
           {!multiToken && addTokenForm && wizardStep === "coins" && <div className="mb-4">{addTokenForm}</div>}
 
           {wizardStep === "coins" && (
-          <div className="pop-in">
+          <div className="wizard-in">
           <label
             htmlFor="coins"
             className="flex items-center gap-1.5 text-sm font-bold text-[var(--dim)]"
@@ -3446,7 +3446,7 @@ export function App() {
           )}
 
           {wizardStep === "screenshot" && (
-          <div className="pop-in">
+          <div className="wizard-in">
           <p className="num mb-3 text-center font-bold">
             {fmtCoins(coins)} কয়েন = <span className="accent-text">৳{fmtTaka(liveAmount)}</span>
             <button type="button" onClick={() => setWizardStep("coins")} className="ml-2 text-xs font-bold text-[var(--accent)] underline-offset-2 hover:underline">বদলান</button>
