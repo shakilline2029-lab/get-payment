@@ -1854,7 +1854,9 @@ export function App() {
   // instantly with the guideline, with no loading delay.
   useEffect(() => {
     for (const src of [
-      "/guide/guide-coins.mp3",
+      "/guide/guide-token.mp3",
+      "/guide/guide-token.mp3",
+        "/guide/guide-coins.mp3",
       "/guide/guide-screenshot.mp3",
       "/guide/guide-match.mp3",
       "/guide/guide-submit.mp3",
@@ -1871,7 +1873,7 @@ export function App() {
   /** Line waiting for the browser to allow sound (first tap unlocks). */
   const guidePendingRef = useRef<{ key: string; src: string } | null>(null);
   /** Token whose match-check the user has confirmed by tapping submit. */
-  const [matchConfirmedFor, setMatchConfirmedFor] = useState<string>("");
+  const [tokenChosen, setTokenChosen] = useState<boolean>(false);
   const [coinsText, setCoinsText] = useState("");
   const [image, setImage] = useState<PreparedImage | null>(null);
   /** Replacement screenshot picked on the result card — saved only when
@@ -2219,6 +2221,7 @@ export function App() {
 
   /** Back to the entry form for the next token, keeping today's total. */
   function submitAnotherToken(openAddForm = false) {
+    setTokenChosen(false);
     setStage("entry");
     setCoinsText("");
     setImage(null);
@@ -2403,32 +2406,29 @@ export function App() {
       return;
     }
     if (stage === "entry") {
-      if (coins > 0 && image) {
-        if (matchConfirmedFor === selectedToken) {
-          // Match-check done by the user — now the submit guideline.
-          setGuideTarget("submit");
-          setGuideLabel("ধাপ ৪: জমা দিন");
-        } else {
-          // Important: match token name with screenshot. The guide
-          // stays on this guideline until the user completes it by
-          // tapping the submit button; only then the next guideline.
-          setGuideTarget(multiToken ? "token-selector" : "screenshot");
-          setGuideLabel("ধাপ ৩: মিলিয়ে নিন");
-          playGuideLine(`match-${selectedToken}`, "/guide/guide-match.mp3");
-        }
+      // Multi-token: select token first. Single token: straight to coins.
+      const base = multiToken ? 1 : 0;
+      if (multiToken && !tokenChosen && coins <= 0 && !image) {
+        setGuideTarget("token-selector");
+        setGuideLabel("ধাপ ১: টোকেন সিলেক্ট করুন");
+        playGuideLine(`token-${batch.length}`, "/guide/guide-token.mp3");
         return;
       }
-      // The guideline starts from the coin submission itself,
-      // step by step, wherever the user currently is.
       if (coins <= 0) {
         setGuideTarget("coins");
-        setGuideLabel("ধাপ ১: কয়েন লিখুন");
+        setGuideLabel(`ধাপ ${bnNum(base + 1)}: কয়েন লিখুন`);
         playGuideLine(`coins-${selectedToken}-${batch.length}`, "/guide/guide-coins.mp3");
-      } else {
-        setGuideTarget("screenshot");
-        setGuideLabel("ধাপ ২: স্ক্রিনশট দিন");
-        playGuideLine(`screenshot-${selectedToken}`, "/guide/guide-screenshot.mp3");
+        return;
       }
+      if (!image) {
+        setGuideTarget("screenshot");
+        setGuideLabel(`ধাপ ${bnNum(base + 2)}: স্ক্রিনশট দিন`);
+        playGuideLine(`screenshot-${selectedToken}`, "/guide/guide-screenshot.mp3");
+        return;
+      }
+      setGuideTarget("submit");
+      setGuideLabel(`ধাপ ${bnNum(base + 3)}: জমা দিন`);
+      playGuideLine(`submit-${selectedToken}`, "/guide/guide-submit.mp3");
       return;
     }
     if (stage === "card") {
@@ -2448,7 +2448,7 @@ export function App() {
     }
     setGuideTarget(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stage, coins, image, multiToken, selectedToken, remainingTokens.length, batch.length, hasAccount, editingAccount, guideOn, matchConfirmedFor]);
+  }, [stage, coins, image, multiToken, selectedToken, remainingTokens.length, batch.length, hasAccount, editingAccount, guideOn, tokenChosen]);
 
   // Auto-scroll to the current step the moment it changes.
   const guidePrevTargetRef = useRef<string | null>(null);
@@ -2480,10 +2480,12 @@ export function App() {
       const el = document.getElementById(guideTarget);
       if (el) {
         const r = el.getBoundingClientRect();
-        const key = `${Math.round(r.top)}|${Math.round(r.left)}|${Math.round(r.width)}|${Math.round(r.height)}`;
+        const top = r.top + window.scrollY;
+        const left = r.left + window.scrollX;
+        const key = `${Math.round(top)}|${Math.round(left)}|${Math.round(r.width)}|${Math.round(r.height)}`;
         if (key !== last) {
           last = key;
-          setGuideRect({ top: r.top, left: r.left, width: r.width, height: r.height });
+          setGuideRect({ top, left, width: r.width, height: r.height });
         }
       }
       raf = window.requestAnimationFrame(loop);
@@ -2552,16 +2554,6 @@ export function App() {
     }
     if (!isBdMobile(profile.number)) {
       setFormError("সঠিক ১১ ডিজিটের বিকাশ নম্বর দিন (01 দিয়ে শুরু)।");
-      return;
-    }
-    if (guideOn && matchConfirmedFor !== selectedToken) {
-      // The user completed the match-check guideline by tapping
-      // submit. Now the submit guideline speaks and highlights the
-      // button; the next tap sends the submission.
-      setMatchConfirmedFor(selectedToken);
-      setGuideTarget("submit");
-      setGuideLabel("ধাপ ৪: জমা দিন");
-      playGuideLine(`submit-${selectedToken}`, "/guide/guide-submit.mp3", true);
       return;
     }
     await doSubmit();
@@ -3364,7 +3356,7 @@ export function App() {
                       role="radio"
                       aria-checked={isSelected}
                       onClick={() => {
-                        setProfile((p) => ({ ...p, selectedToken: token }));
+                        setProfile((p) => ({ ...p, selectedToken: token })); setTokenChosen(true);
                         setFormError("");
                       }}
                       className={`token-chip ${isSelected ? "token-chip-selected" : ""}`}
@@ -3544,7 +3536,7 @@ export function App() {
                 onClick={openAccountEdit}
                 className="text-xs font-semibold text-[var(--dim)] underline-offset-2 hover:underline"
               >
-                অ্যাকাউন্টের তথ্য বদলান
+                প্রোফাইল · টোকেন অ্যাড করুন
               </button>
             </span>
           </p>
@@ -3688,7 +3680,7 @@ export function App() {
         <>
           <div
             aria-hidden="true"
-            className="guide-ring-soft pointer-events-none fixed z-[60] rounded-[22px]"
+            className="guide-ring-soft pointer-events-none absolute z-[60] rounded-[22px]"
             style={{
               top: guideRect.top - 6,
               left: guideRect.left - 6,
@@ -3699,7 +3691,7 @@ export function App() {
           {guideLabel && (
             <div
               aria-hidden="true"
-              className="pop-in pointer-events-none fixed z-[61] max-w-[92vw] -translate-x-1/2 whitespace-nowrap rounded-full border border-[var(--accent)]/60 bg-[#0b1233]/95 px-3 py-1 text-center text-xs font-bold text-[var(--accent)] shadow-[0_8px_24px_rgba(56,189,248,0.3)] backdrop-blur"
+              className="pop-in pointer-events-none absolute z-[61] max-w-[92vw] -translate-x-1/2 whitespace-nowrap rounded-full border border-[var(--accent)]/60 bg-[#0b1233]/95 px-3 py-1 text-center text-xs font-bold text-[var(--accent)] shadow-[0_8px_24px_rgba(56,189,248,0.3)] backdrop-blur"
               style={{
                 top: Math.max(8, guideRect.top - 42),
                 left: Math.min(
