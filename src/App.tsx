@@ -47,7 +47,7 @@ import * as api from "./lib/db";
 import { verifyAdminPin as verifyAdminPinFn } from "./lib/admin";
 import { FIREBASE_CONFIGURED, ensureAuth } from "./lib/firebase";
 import type { Submission } from "./lib/db";
-import { submitWindow } from "./lib/util";
+import { batchTotals, partitionBatchByValidity, submitWindow } from "./lib/util";
 import { BirdLogo } from "./components/BirdLogo";
 const ADMIN_WHATSAPP = "8801902078035";
 const PROFILE_KEY = "get-payment-profile";
@@ -130,6 +130,34 @@ function loadBatch(accountId: string | null): BatchEntry[] {
   } catch {
     return [];
   }
+}
+
+/** Persist today's batch immediately (the batch effect also syncs
+ *  state, but pruning must reach localStorage before WhatsApp opens
+ *  or the page closes, or the stale entry would come back). */
+function persistBatch(accountId: string | null, entries: BatchEntry[]) {
+  try {
+    if (entries.length > 0) {
+      localStorage.setItem(
+        BATCH_KEY,
+        JSON.stringify({ date: todayDhaka(), accountId, entries }),
+      );
+    } else {
+      localStorage.removeItem(BATCH_KEY);
+    }
+  } catch {
+    // Storage may be unavailable; in-memory pruning still applies.
+  }
+}
+
+/** Clear Bengali notice when stale entries are dropped from the
+ *  batch. Token names only — never payout numbers or screenshots. */
+function prunedBatchNotice(pruned: BatchEntry[], keptCount: number): string {
+  const names = [...new Set(pruned.map((e) => e.tokenName))].join(", ");
+  const dropped = `সরিয়ে ফেলা বা পেমেন্ট হয়ে যাওয়া ${bnNum(pruned.length)}টি জমা (${names}) তালিকা থেকে বাদ দেওয়া হয়েছে।`;
+  return keptCount > 0
+    ? `${dropped} বাকি ${bnNum(keptCount)}টি জমা পাঠানো হচ্ছে, মোট হিসাব বাকিগুলো দিয়েই করা হয়েছে।`
+    : `${dropped} নতুন করে কয়েন ও স্ক্রিনশট জমা দিন।`;
 }
 
 interface PreparedImage {
@@ -295,6 +323,30 @@ async function prepareImage(file: File): Promise<PreparedImage> {
   bitmap.close();
   if (!best) throw new Error("encode failed");
   return best;
+}
+
+/** Clear Bengali message for every submission/save result code. */
+function submitErrorMessage(code: string): string {
+  switch (code) {
+    case "closed":
+      return "জমা বন্ধ আছে — রাত ১২টার পর আবার জমা দিতে পারবেন।";
+    case "duplicate":
+      return "এই স্ক্রিনশটটি ইতিমধ্যে জমা দেওয়া হয়েছে। একই স্ক্রিনশট আবার দিলে পেমেন্ট হবে না — নতুন History স্ক্রিনশট দিন।";
+    case "image_too_large":
+      return "স্ক্রিনশটটা অনেক বড় — ছবিটা ছোট করে (বা ক্রপ করে) আবার দিন।";
+    case "too_many_attempts":
+      return "অনেকবার চেষ্টা হয়েছে। কিছুক্ষণ পরে আবার চেষ্টা করুন।";
+    case "bad_number":
+      return "সঠিক ১১ ডিজিটের বিকাশ নম্বর দিন (01 দিয়ে শুরু)।";
+    case "account_required":
+      return "অ্যাকাউন্টটি যাচাই করা যায়নি। প্রোফাইল থেকে নাম, টোকেন ও বিকাশ নম্বর আবার সেভ করে তারপর আবার চেষ্টা করুন।";
+    case "not_found":
+      return "এই জমাটি আর নেই — হয়তো সরিয়ে ফেলা হয়েছে বা আগেই পেমেন্ট হয়ে গেছে। নতুন করে কয়েন ও স্ক্রিনশট জমা দিন।";
+    case "save_failed":
+      return "স্ক্রিনশটটি প্রসেস করা যায়নি। অন্য একটি বা ছোট স্ক্রিনশট দিয়ে আবার চেষ্টা করুন।";
+    default:
+      return "জমা দেওয়া যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।";
+  }
 }
 
 function CountUp({
@@ -1928,6 +1980,8 @@ export function App() {
   const [newTokenText, setNewTokenText] = useState("");
   const [savingToken, setSavingToken] = useState(false);
   const [formError, setFormError] = useState("");
+  /** Notice shown when stale (removed/paid) batch entries are pruned. */
+  const [batchNotice, setBatchNotice] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
   const [sending, setSending] = useState(false);
@@ -1949,9 +2003,7 @@ export function App() {
     ) ??
     profile.tokenNames[0] ??
     "";
-  const batchCoins = batch.reduce((sum, e) => sum + e.coins, 0);
-  const batchAmount =
-    Math.round(batch.reduce((sum, e) => sum + e.amountTaka, 0) * 100) / 100;
+  const { coins: batchCoins, amountTaka: batchAmount } = batchTotals(batch);
   /** Tokens with no submission in today's combined request yet. */
   const remainingTokens = profile.tokenNames.filter(
     (t) => !batch.some((e) => e.tokenName.toLowerCase() === t.toLowerCase()),
@@ -1985,6 +2037,89 @@ export function App() {
       // Storage may be unavailable; the in-memory total still works.
     }
   }, [batch, profile.accountId]);
+
+  /**
+   * Apply a stale-batch prune: drop removed/paid/not-owned entries
+   * from state and localStorage at once, tell the user in Bengali,
+   * and return the partition. Totals everywhere derive from the
+   * remaining batch, so pruned entries stop counting immediately.
+   */
+  function applyBatchPrune(entries: BatchEntry[], validIds: string[]) {
+    const partition = partitionBatchByValidity(entries, validIds);
+    if (partition.pruned.length > 0) {
+      setBatch(partition.kept);
+      persistBatch(profile.accountId, partition.kept);
+      setBatchNotice(
+        prunedBatchNotice(partition.pruned, partition.kept.length),
+      );
+      if (
+        submissionId &&
+        partition.pruned.some((e) => e.id === submissionId)
+      ) {
+        setCardImage(null);
+        setSubmissionId(
+          partition.kept[partition.kept.length - 1]?.id ?? null,
+        );
+      }
+    }
+    return partition;
+  }
+
+  /** No valid entry left: clear the stuck card/batch so the user
+   *  lands back on the entry form and can submit again, instead of
+   *  being trapped on a card whose Send can never succeed. */
+  function clearStuckCard(pruned: BatchEntry[]) {
+    setBatch([]);
+    persistBatch(profile.accountId, []);
+    setSubmissionId(null);
+    setSavedAmount(0);
+    setCardImage(null);
+    setImage(null);
+    setCoinsText("");
+    setTokenChosen(false);
+    setWizardStep(profile.tokenNames.length > 1 ? "token" : "coins");
+    setBatchNotice("");
+    setStage("entry");
+    setFormError(prunedBatchNotice(pruned, 0));
+  }
+
+  // Prune stale batch entries once on load (at most today's batch,
+  // capped at 20 tokens, so this is a handful of document reads).
+  // If the check cannot run, Send still prunes before WhatsApp.
+  const batchRef = useRef(batch);
+  batchRef.current = batch;
+  const pruneOnLoadRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!FIREBASE_CONFIGURED || !hasAccount || !profile.accountId) return;
+    if (pruneOnLoadRef.current === profile.accountId) return;
+    const entries = batchRef.current;
+    if (entries.length === 0) return;
+    pruneOnLoadRef.current = profile.accountId;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const verified = await api.verifySubmissionsForSend({
+          accountId: profile.accountId ?? "",
+          accountToken: profile.accountToken,
+          submissionIds: entries.map((e) => e.id),
+        });
+        if (cancelled || !verified.ok || verified.prunedIds.length === 0) {
+          return;
+        }
+        // Only apply if the batch has not changed meanwhile; a
+        // changed batch is pruned again at Send time.
+        const currentIds = batchRef.current.map((e) => e.id).join("|");
+        if (currentIds !== entries.map((e) => e.id).join("|")) return;
+        applyBatchPrune(entries, verified.validIds);
+      } catch {
+        // Offline or unverifiable: keep the batch; Send re-checks.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasAccount, profile.accountId, profile.accountToken]);
 
   // On open, pull the saved account from the database so the registered
   // name / token / numbers come from the account record.
@@ -2591,19 +2726,7 @@ export function App() {
           setStage("card");
         } else {
           setStage("entry");
-          setFormError(
-            result.code === "closed"
-              ? "জমা বন্ধ আছে — রাত ১২টার পর আবার জমা দিতে পারবেন।"
-              : result.code === "duplicate"
-              ? "এই স্ক্রিনশটটি ইতিমধ্যে জমা দেওয়া হয়েছে। একই স্ক্রিনশট আবার দিলে পেমেন্ট হবে না."
-              : result.code === "image_too_large"
-                ? "স্ক্রিনশটটা অনেক বড় — ছবিটা ছোট করে (বা ক্রপ করে) আবার দিন।"
-              : result.code === "too_many_attempts"
-                ? "কিছুক্ষণ পরে আবার চেষ্টা করুন।"
-                : result.code === "bad_number"
-                  ? "সঠিক ১১ ডিজিটের বিকাশ নম্বর দিন (01 দিয়ে শুরু)।"
-                  : "জমা দেওয়া যায়নি। আবার চেষ্টা করুন।",
-          );
+          setFormError(submitErrorMessage(result.code));
         }
       }, wait);
     } catch {
@@ -2653,38 +2776,93 @@ export function App() {
     sendInFlightRef.current = true;
     setSending(true);
     try {
-      // Save FIRST (bKash number on every entry, a renamed single
-      // token, and a replaced screenshot on the latest entry) —
-      // WhatsApp opens only after every save succeeds.
-      for (const entry of entries) {
+      // Safety check + stale-batch prune FIRST. Entries removed by
+      // the admin, already paid, or no longer owned are dropped
+      // from the batch and localStorage with a Bengali notice, so
+      // one stale entry can never deadlock Send for the valid
+      // entries — and pruned entries never reach WhatsApp or the
+      // combined total.
+      if (!profile.accountId) {
+        setFormError(submitErrorMessage("account_required"));
+        return;
+      }
+      const verified = await api.verifySubmissionsForSend({
+        accountId: profile.accountId,
+        accountToken: profile.accountToken,
+        submissionIds: entries.map((e) => e.id),
+      });
+      if (!verified.ok) {
+        setFormError(submitErrorMessage(verified.code));
+        return;
+      }
+      const partition = applyBatchPrune(entries, verified.validIds);
+      const prunedAll: BatchEntry[] = [...partition.pruned];
+      let remaining = partition.kept;
+      if (remaining.length === 0) {
+        clearStuckCard(prunedAll);
+        return;
+      }
+      // A replacement screenshot only applies if its entry survived.
+      const effectiveCardImage = remaining.some((e) => e.id === submissionId)
+        ? cardImage
+        : null;
+      // Then save card edits (bKash number on every entry, a renamed
+      // single token, and a replaced screenshot on the latest
+      // entry) — WhatsApp opens only after pruning and every save
+      // pass. An entry removed between verification and save is
+      // pruned the same way instead of blocking the rest.
+      const afterSaves: BatchEntry[] = [];
+      for (const entry of remaining) {
         const result = await updateDetails.mutateAsync({
           id: entry.id,
           tokenName: entry.tokenName,
-          replacement: entry.id === submissionId ? cardImage : null,
+          replacement: entry.id === submissionId ? effectiveCardImage : null,
         });
         if (!result.ok) {
-          setFormError(
-            result.code === "duplicate"
-              ? "এই স্ক্রিনশটটি ইতিমধ্যে জমা দেওয়া হয়েছে। একই স্ক্রিনশট আবার দিলে পেমেন্ট হবে না."
-              : result.code === "image_too_large"
-                ? "স্ক্রিনশটটা অনেক বড় — ছবিটা ছোট করে (বা ক্রপ করে) আবার দিন।"
-                : result.code === "bad_number"
-                  ? "সঠিক ১১ ডিজিটের বিকাশ নম্বর দিন (01 দিয়ে শুরু)।"
-                  : "সেভ করা যায়নি। আবার চেষ্টা করুন।",
-          );
+          if (result.code === "not_found") {
+            prunedAll.push(entry);
+            continue;
+          }
+          if (prunedAll.length > partition.pruned.length) {
+            const stillValid = [
+              ...afterSaves,
+              ...remaining.slice(remaining.indexOf(entry)),
+            ];
+            setBatch(stillValid);
+            persistBatch(profile.accountId, stillValid);
+            setBatchNotice(prunedBatchNotice(prunedAll, stillValid.length));
+          }
+          setFormError(submitErrorMessage(result.code));
           // A blocked replacement is dropped — the old screenshot stays.
           if (result.code === "duplicate" || result.code === "image_too_large") {
             setCardImage(null);
           }
           return;
         }
+        afterSaves.push(entry);
       }
-      if (cardImage) {
-        setImage(cardImage);
+      remaining = afterSaves;
+      if (remaining.length === 0) {
+        clearStuckCard(prunedAll);
+        return;
+      }
+      if (prunedAll.length > partition.pruned.length) {
+        setBatchNotice(prunedBatchNotice(prunedAll, remaining.length));
+        if (
+          submissionId &&
+          prunedAll.some((e) => e.id === submissionId)
+        ) {
+          setCardImage(null);
+          setSubmissionId(remaining[remaining.length - 1]?.id ?? null);
+        }
+      }
+      if (effectiveCardImage && remaining.some((e) => e.id === submissionId)) {
+        setImage(effectiveCardImage);
         setCardImage(null);
       }
-      setBatch(entries);
-      window.open(whatsappUrl(entries), "_blank", "noopener");
+      setBatch(remaining);
+      persistBatch(profile.accountId, remaining);
+      window.open(whatsappUrl(remaining), "_blank", "noopener");
       setStage("sent");
     } catch {
       setFormError("পাঠানো যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।");
@@ -2705,6 +2883,7 @@ export function App() {
     setAddingToken(false);
     setNewTokenText("");
     setFormError("");
+    setBatchNotice("");
   }
 
   /** Secret admin entry: press and hold the logo until the lock appears. */
@@ -2777,6 +2956,13 @@ export function App() {
       text: "সব টোকেনের কয়েন যোগ করে একসাথে রিকোয়েস্ট অ্যাডমিনের হোয়াটসঅ্যাপে যাবে।",
     },
   ];
+
+  /** Bengali notice when stale batch entries were pruned. */
+  const batchNoticeBox = batchNotice ? (
+    <p className="pop-in mt-4 rounded-xl border border-amber-400/50 bg-amber-400/10 px-4 py-3 font-semibold text-amber-200">
+      {batchNotice}
+    </p>
+  ) : null;
 
   /** Per-token breakdown of today's combined request (2+ entries). */
   const breakdownList =
@@ -3199,6 +3385,8 @@ export function App() {
             </p>
           )}
 
+          {batchNoticeBox}
+
           {remainingTokens.length > 0 && anotherTokenButton}
 
           <button
@@ -3498,6 +3686,8 @@ export function App() {
               {formError}
             </p>
           )}
+
+          {batchNoticeBox}
 
           <button
             type="button"
