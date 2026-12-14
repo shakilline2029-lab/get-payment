@@ -1873,6 +1873,7 @@ export function App() {
   const guidePendingRef = useRef<{ key: string; src: string } | null>(null);
   /** Token whose match-check the user has confirmed by tapping submit. */
   const [tokenChosen, setTokenChosen] = useState<boolean>(false);
+  const [coinsSettled, setCoinsSettled] = useState<boolean>(false);
   const [coinsText, setCoinsText] = useState("");
   const [image, setImage] = useState<PreparedImage | null>(null);
   /** Replacement screenshot picked on the result card — saved only when
@@ -2394,6 +2395,15 @@ export function App() {
     });
   }
 
+  // Coin typing must fully finish before the guide moves on: it
+  // advances only once the user stops typing for a moment.
+  useEffect(() => {
+    setCoinsSettled(false);
+    if (coins <= 0) return;
+    const t = window.setTimeout(() => setCoinsSettled(true), 900);
+    return () => window.clearTimeout(t);
+  }, [coins]);
+
   // Track the user: highlight the next step, speak important lines.
   useEffect(() => {
     if (!hasAccount || editingAccount) {
@@ -2408,7 +2418,7 @@ export function App() {
         setGuideLabel("ধাপ ১: টোকেন সিলেক্ট করুন");
         return;
       }
-      if (coins <= 0) {
+      if (coins <= 0 || !coinsSettled) {
         setGuideTarget("coins");
         setGuideLabel(`ধাপ ${bnNum(base + 1)}: কয়েন লিখুন`);
         return;
@@ -2439,7 +2449,7 @@ export function App() {
     }
     setGuideTarget(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stage, coins, image, multiToken, selectedToken, remainingTokens.length, batch.length, hasAccount, editingAccount, guideOn, tokenChosen]);
+  }, [stage, coins, image, multiToken, selectedToken, remainingTokens.length, batch.length, hasAccount, editingAccount, guideOn, tokenChosen, coinsSettled]);
 
   // Auto-scroll to the current step the moment it changes.
   const guidePrevTargetRef = useRef<string | null>(null);
