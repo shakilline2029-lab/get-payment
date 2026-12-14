@@ -421,3 +421,10 @@ p, h1, h2, h3, li, dd, dt, button, a, span { overflow-wrap: break-word; }
       inset 0 0 22px rgba(255, 201, 60, 0.12);
   }
 }
+
+/* Wizard screen entrance: smooth slide + fade, fast. */
+@keyframes wizard-in {
+  from { opacity: 0; transform: translateY(14px) scale(0.99); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.wizard-in { animation: wizard-in 0.28s cubic-bezier(0.22, 0.9, 0.28, 1) both; }
