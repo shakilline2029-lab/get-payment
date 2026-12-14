@@ -783,7 +783,7 @@ function AdminPanel({ onClose }: { onClose: () => void }) {
         <div className="relative mx-auto flex min-h-full w-full max-w-md flex-col justify-center px-4 pb-16 pt-4">
           <div key={shakeKey} className={`panel enter-in p-6 ${shakeKey ? "shake" : ""}`}>
             <div className="flex items-start justify-between">
-              <span className="flex h-16 w-16 items-center justify-center rounded-full bg-[var(--accent)]/15 shadow-[0_0_36px_rgba(0,224,184,0.35)]">
+              <span className="flex h-16 w-16 items-center justify-center rounded-full bg-[var(--accent)]/15 shadow-[0_0_36px_rgba(56,189,248,0.35)]">
                 <Lock className="h-8 w-8 text-[var(--accent)]" />
               </span>
               <button
@@ -809,7 +809,7 @@ function AdminPanel({ onClose }: { onClose: () => void }) {
                   key={i}
                   className={`h-4 w-4 rounded-full border-2 transition-all duration-150 ${
                     i < pin.length
-                      ? "scale-110 border-[var(--accent)] bg-[var(--accent)] shadow-[0_0_14px_rgba(0,224,184,0.8)]"
+                      ? "scale-110 border-[var(--accent)] bg-[var(--accent)] shadow-[0_0_14px_rgba(56,189,248,0.8)]"
                       : "border-[var(--border)] bg-transparent"
                   }`}
                 />
@@ -908,7 +908,7 @@ function AdminPanel({ onClose }: { onClose: () => void }) {
             onClick={() => setAdminTab("submissions")}
             className={`flex items-center justify-center gap-2 rounded-2xl px-4 py-3 font-bold transition ${
               adminTab === "submissions"
-                ? "bg-[var(--accent)] text-[var(--on-accent)] shadow-[0_10px_26px_rgba(0,224,184,0.35)]"
+                ? "bg-[var(--accent)] text-[var(--on-accent)] shadow-[0_10px_26px_rgba(56,189,248,0.35)]"
                 : "text-[var(--dim)]"
             }`}
           >
@@ -922,7 +922,7 @@ function AdminPanel({ onClose }: { onClose: () => void }) {
             onClick={() => setAdminTab("tokens")}
             className={`num flex items-center justify-center gap-2 rounded-2xl px-4 py-3 font-bold transition ${
               adminTab === "tokens"
-                ? "bg-[var(--accent)] text-[var(--on-accent)] shadow-[0_10px_26px_rgba(0,224,184,0.35)]"
+                ? "bg-[var(--accent)] text-[var(--on-accent)] shadow-[0_10px_26px_rgba(56,189,248,0.35)]"
                 : "text-[var(--dim)]"
             }`}
           >
@@ -2985,7 +2985,7 @@ export function App() {
         id="create-account"
         onClick={handleAccountSave}
         disabled={saveAccount.isPending}
-        className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--accent)] px-5 py-2.5 text-base font-bold text-[var(--on-accent)] shadow-[0_14px_34px_rgba(0,224,184,0.35)] transition disabled:opacity-60 sm:py-4 sm:text-lg"
+        className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--accent)] px-5 py-2.5 text-base font-bold text-[var(--on-accent)] shadow-[0_14px_34px_rgba(56,189,248,0.35)] transition disabled:opacity-60 sm:py-4 sm:text-lg"
       >
         {saveAccount.isPending ? (
           <Loader2 className="h-5 w-5 animate-spin sm:h-6 sm:w-6" />
@@ -3032,65 +3032,6 @@ export function App() {
           বাকি
         </div>
       )}
-
-      {/* Personal dashboard + premium rate + quick actions */}
-      <div id="dashboard" className="panel pop-in relative mb-4 overflow-hidden p-4 sm:p-5">
-        <span className="absolute right-4 top-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-400 shadow-[0_12px_30px_rgba(56,189,248,0.55)]">
-          <Heart className="h-7 w-7 fill-white text-white" />
-        </span>
-        <p className="flex items-center gap-2 text-base font-bold sm:text-lg">
-          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-400/20 text-emerald-300">
-            <User className="h-4 w-4" />
-          </span>
-          আপনার পার্সোনাল ড্যাশবোর্ড
-        </p>
-        <div className="mt-3 space-y-1.5 text-sm font-semibold sm:text-base">
-          <p className="flex flex-wrap items-center gap-2">
-            <span className="rounded-md bg-violet-500/80 px-1.5 py-0.5 text-xs font-bold text-white">ID</span>
-            <span className="min-w-0 truncate">{profile.name}</span>
-            <span className="text-[var(--dim)]">· {bnNum(profile.tokenNames.length)}টি টোকেন</span>
-          </p>
-          <p className="flex items-center gap-2">
-            🤝 স্ট্যাটাস: <span className="font-bold text-emerald-300">Active</span>
-            <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-400" />
-          </p>
-          <p className="num">🪙 আজ জমা: {fmtCoins(batchCoins)} Coins</p>
-          <p className="num">💵 আজকের প্রাপ্য: ৳{fmtTaka(batchAmount)}</p>
-        </div>
-        <div className="mt-4 rounded-2xl border border-[var(--gold)]/40 bg-[var(--gold)]/10 px-4 py-3">
-          <p className="flex items-center gap-2 font-bold text-[var(--gold)]">
-            <span className="rounded-full bg-rose-500 px-2 py-0.5 text-[11px] font-bold text-white">VIP</span>
-            আজকের রেট — সবার জন্য ফিক্সড প্রিমিয়াম
-          </p>
-          <p className="num mt-1.5 text-sm font-semibold sm:text-base">
-            🟢 ১০০০ কয়েন = ৳১০ &nbsp;·&nbsp; 🟡 যত কয়েনই হোক, একই রেট &nbsp;·&nbsp; 🟠 পেমেন্ট রাত ৮টায়
-          </p>
-        </div>
-        <div className="mt-4 grid grid-cols-2 gap-2">
-          {[
-            { label: "কয়েন জমা দিন", action: () => document.getElementById("coins")?.scrollIntoView({ behavior: "smooth", block: "center" }) },
-            { label: "আজকের রেট", action: () => document.getElementById("dashboard")?.scrollIntoView({ behavior: "smooth", block: "center" }) },
-            { label: "ড্যাশবোর্ড", action: () => document.getElementById("dashboard")?.scrollIntoView({ behavior: "smooth", block: "start" }) },
-          ].map((b) => (
-            <button
-              key={b.label}
-              type="button"
-              onClick={b.action}
-              className="rounded-2xl bg-[#1c2547] px-4 py-3 font-bold tracking-wide text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] transition active:scale-[0.98]"
-            >
-              {b.label}
-            </button>
-          ))}
-          <a
-            href={`https://wa.me/${ADMIN_WHATSAPP}`}
-            target="_blank"
-            rel="noreferrer"
-            className="flex items-center justify-center rounded-2xl bg-sky-500 px-4 py-3 font-bold tracking-wide text-white shadow-[0_12px_28px_rgba(56,189,248,0.4)] transition active:scale-[0.98]"
-          >
-            সাপোর্ট
-          </a>
-        </div>
-      </div>
 
       {stage === "sent" ? (
         <div className="panel pop-in p-5 text-center sm:p-8">
@@ -3568,7 +3509,7 @@ export function App() {
             type="button"
             id="submit"
             onClick={() => void handleSubmit()}
-            className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--accent)] px-5 py-3 text-lg font-bold text-[var(--on-accent)] shadow-[0_14px_34px_rgba(0,224,184,0.35)] transition active:scale-[0.99] sm:py-4"
+            className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--accent)] px-5 py-3 text-lg font-bold text-[var(--on-accent)] shadow-[0_14px_34px_rgba(56,189,248,0.35)] transition active:scale-[0.99] sm:py-4"
           >
             <Sparkles className="h-6 w-6 shrink-0" />
             <span className="min-w-0 truncate">
@@ -3619,11 +3560,11 @@ export function App() {
             className="touch-none flex select-none items-center gap-2 rounded-2xl [-webkit-touch-callout:none] sm:gap-2.5"
           >
             <span
-              className={`relative h-10 w-10 overflow-hidden rounded-2xl shadow-[0_10px_26px_rgba(0,224,184,0.4)] transition-transform duration-300 sm:h-12 sm:w-12 ${
+              className={`relative h-10 w-10 overflow-hidden rounded-2xl shadow-[0_10px_26px_rgba(56,189,248,0.4)] transition-transform duration-300 sm:h-12 sm:w-12 ${
                 holdingLogo ? "scale-110" : ""
               }`}
             >
-              <BirdLogo className="logo-fly h-full w-full" />
+              <span className="flex h-full w-full items-center justify-center bg-gradient-to-br from-sky-300 via-sky-400 to-sky-600"><Heart className="logo-fly h-6 w-6 fill-white text-white sm:h-7 sm:w-7" /></span>
               {holdingLogo && (
                 <span className="hold-bar absolute bottom-0 left-0 h-1 bg-white/90" />
               )}
@@ -3749,7 +3690,7 @@ export function App() {
           {guideLabel && (
             <div
               aria-hidden="true"
-              className="pop-in pointer-events-none fixed z-[61] max-w-[92vw] -translate-x-1/2 whitespace-nowrap rounded-full border border-[var(--accent)]/60 bg-[#0b1233]/95 px-3 py-1 text-center text-xs font-bold text-[var(--accent)] shadow-[0_8px_24px_rgba(0,224,184,0.3)] backdrop-blur"
+              className="pop-in pointer-events-none fixed z-[61] max-w-[92vw] -translate-x-1/2 whitespace-nowrap rounded-full border border-[var(--accent)]/60 bg-[#0b1233]/95 px-3 py-1 text-center text-xs font-bold text-[var(--accent)] shadow-[0_8px_24px_rgba(56,189,248,0.3)] backdrop-blur"
               style={{
                 top: Math.max(8, guideRect.top - 42),
                 left: Math.min(
@@ -3763,15 +3704,6 @@ export function App() {
           )}
         </>
       )}
-
-      <button
-        type="button"
-        aria-label="ভালোবাসা"
-        onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
-        className="fixed bottom-5 right-5 z-[55] flex h-14 w-14 items-center justify-center rounded-[20px] bg-sky-400 shadow-[0_16px_38px_rgba(56,189,248,0.6)] transition active:scale-95"
-      >
-        <Heart className="h-8 w-8 fill-white text-white" />
-      </button>
 
       {adminOpen && <AdminPanel onClose={() => setAdminOpen(false)} />}
     </div>
