@@ -2527,6 +2527,246 @@ export function App() {
       </div>
     ) : null;
 
+  /** Save first (screenshot + manual coins), play the 3D math reveal,
+   *  then show the futuristic card. */
+  async function handleSubmit() {
+    setFormError("");
+    if (submitWindow(new Date()).status === "closed") {
+      setFormError("জমা বন্ধ আছে — রাত ১২টার পর আবার জমা দিতে পারবেন।");
+      return;
+    }
+    if (coins <= 0) {
+      setFormError("কত কয়েন করেছেন, সেই সংখ্যাটা লিখুন।");
+      return;
+    }
+    if (!image) {
+      setFormError("স্ক্রিনশটটা জমা দিন।");
+      return;
+    }
+    if (!selectedToken) {
+      setFormError("টোকেন নেম লিখুন।");
+      return;
+    }
+    if (!isBdMobile(profile.number)) {
+      setFormError("সঠিক ১১ ডিজিটের বিকাশ নম্বর দিন (01 দিয়ে শুরু)।");
+      return;
+    }
+    await doSubmit();
+  }
+
+  async function doSubmit() {
+    setStage("calculating");
+    const started = Date.now();
+    try {
+      const result = await submit.mutateAsync();
+      const wait = Math.max(0, 1700 - (Date.now() - started));
+      window.setTimeout(() => {
+        if (result.ok) {
+          setSubmissionId(result.id);
+          setSavedAmount(result.amountTaka);
+          // This token joins today's combined request; the card and
+          // the WhatsApp message always show the running total.
+          setBatch((prev) => [
+            ...prev.filter((e) => e.id !== result.id),
+            {
+              id: result.id,
+              tokenName: selectedToken,
+              coins,
+              amountTaka: result.amountTaka,
+              screenshot: image?.previewUrl,
+            },
+          ]);
+          setStage("card");
+        } else {
+          setStage("entry");
+          setFormError(
+            result.code === "closed"
+              ? "জমা বন্ধ আছে — রাত ১২টার পর আবার জমা দিতে পারবেন।"
+              : result.code === "duplicate"
+              ? "এই স্ক্রিনশটটি ইতিমধ্যে জমা দেওয়া হয়েছে। একই স্ক্রিনশট আবার দিলে পেমেন্ট হবে না."
+              : result.code === "image_too_large"
+                ? "স্ক্রিনশটটা অনেক বড় — ছবিটা ছোট করে (বা ক্রপ করে) আবার দিন।"
+              : result.code === "too_many_attempts"
+                ? "কিছুক্ষণ পরে আবার চেষ্টা করুন।"
+                : result.code === "bad_number"
+                  ? "সঠিক ১১ ডিজিটের বিকাশ নম্বর দিন (01 দিয়ে শুরু)।"
+                  : "জমা দেওয়া যায়নি। আবার চেষ্টা করুন।",
+          );
+        }
+      }, wait);
+    } catch {
+      setStage("entry");
+      setFormError("জমা দেওয়া যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।");
+    }
+  }
+
+  /**
+   * Card edits save first, then WhatsApp opens with ONE combined
+   * request: every token submitted today, listed separately, with the
+   * total coins and total Taka added together.
+   */
+  async function handleSendRequest() {
+    if (sendInFlightRef.current) return;
+    setFormError("");
+    if (!selectedToken) {
+      setFormError("টোকেন নেম লিখুন।");
+      return;
+    }
+    if (!isBdMobile(profile.number)) {
+      setFormError("সঠিক ১১ ডিজিটের বিকাশ নম্বর দিন (01 দিয়ে শুরু)।");
+      return;
+    }
+    // A single-token user may still rename the token on the card.
+    const entries: BatchEntry[] =
+      batch.length > 0
+        ? batch.map((e) =>
+            !multiToken && e.id === submissionId
+              ? { ...e, tokenName: selectedToken }
+              : e,
+          )
+        : submissionId
+          ? [
+              {
+                id: submissionId,
+                tokenName: selectedToken,
+                coins,
+                amountTaka: savedAmount || liveAmount,
+              },
+            ]
+          : [];
+    if (entries.length === 0) {
+      setFormError("আগে কয়েন জমা দিন।");
+      return;
+    }
+    sendInFlightRef.current = true;
+    setSending(true);
+    try {
+      // Save FIRST (bKash number on every entry, a renamed single
+      // token, and a replaced screenshot on the latest entry) —
+      // WhatsApp opens only after every save succeeds.
+      for (const entry of entries) {
+        const result = await updateDetails.mutateAsync({
+          id: entry.id,
+          tokenName: entry.tokenName,
+          replacement: entry.id === submissionId ? cardImage : null,
+        });
+        if (!result.ok) {
+          setFormError(
+            result.code === "duplicate"
+              ? "এই স্ক্রিনশটটি ইতিমধ্যে জমা দেওয়া হয়েছে। একই স্ক্রিনশট আবার দিলে পেমেন্ট হবে না."
+              : result.code === "image_too_large"
+                ? "স্ক্রিনশটটা অনেক বড় — ছবিটা ছোট করে (বা ক্রপ করে) আবার দিন।"
+                : result.code === "bad_number"
+                  ? "সঠিক ১১ ডিজিটের বিকাশ নম্বর দিন (01 দিয়ে শুরু)।"
+                  : "সেভ করা যায়নি। আবার চেষ্টা করুন।",
+          );
+          // A blocked replacement is dropped — the old screenshot stays.
+          if (result.code === "duplicate" || result.code === "image_too_large") {
+            setCardImage(null);
+          }
+          return;
+        }
+      }
+      if (cardImage) {
+        setImage(cardImage);
+        setCardImage(null);
+      }
+      setBatch(entries);
+      window.open(whatsappUrl(entries), "_blank", "noopener");
+      setStage("sent");
+    } catch {
+      setFormError("পাঠানো যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।");
+    } finally {
+      sendInFlightRef.current = false;
+      setSending(false);
+    }
+  }
+
+  function reset() {
+    setStage("entry");
+    setCoinsText("");
+    setImage(null);
+    setCardImage(null);
+    setSubmissionId(null);
+    setSavedAmount(0);
+    setBatch([]);
+    setAddingToken(false);
+    setNewTokenText("");
+    setFormError("");
+  }
+
+  /** Secret admin entry: press and hold the logo until the lock appears. */
+  function startLogoHold(e: PointerEvent<HTMLButtonElement>) {
+    try {
+      (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    } catch {
+      // Pointer capture is a nicety only.
+    }
+    cancelLogoHold();
+    setHoldingLogo(true);
+    holdTimerRef.current = window.setTimeout(() => {
+      holdTimerRef.current = null;
+      setHoldingLogo(false);
+      try {
+        navigator.vibrate?.(40);
+      } catch {
+        // Vibration is a nicety only.
+      }
+      setAdminOpen(true);
+    }, 3000);
+  }
+
+  function cancelLogoHold() {
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    setHoldingLogo(false);
+  }
+
+  const countdownText =
+    secondsLeft === null
+      ? null
+      : `${bnNum(Math.floor(secondsLeft / 3600))} ঘণ্টা ${bnNum(
+          Math.floor((secondsLeft % 3600) / 60),
+        )} মিনিট`;
+
+  const infoPoints = [
+    {
+      icon: Clock3,
+      title: "রাত ৮টার মধ্যে পেমেন্ট",
+      text: countdownText
+        ? `আজকের পেমেন্টের আর বাকি ${countdownText}।`
+        : "আজকের রিকোয়েস্টের পেমেন্ট রাত ৮টার মধ্যে।",
+    },
+    {
+      icon: Coins,
+      title: "রেট নির্দিষ্ট",
+      text: "1,000 কয়েন = ৳10 — কেউ বদলাতে পারবে না।",
+    },
+    {
+      icon: Camera,
+      title: "কয়েন লিখুন, স্ক্রিনশট দিন",
+      text: "কত কয়েন করেছেন নিজে লিখুন, সাথে History স্ক্রিনশটটা জমা দিন।",
+    },
+    {
+      icon: AlertTriangle,
+      title: "একই স্ক্রিনশট দুইবার নয়",
+      text: "একই স্ক্রিনশট আবার দিলে পেমেন্ট হবে না।",
+    },
+    {
+      icon: Layers,
+      title: "একাধিক টোকেন?",
+      text: "এক অ্যাকাউন্টে অনেক টোকেন যোগ করা যায়। টোকেন সিলেক্ট করে আলাদা আলাদা জমা দিন।",
+    },
+    {
+      icon: MessageCircle,
+      title: "Send Payment Request",
+      text: "সব টোকেনের কয়েন যোগ করে একসাথে রিকোয়েস্ট অ্যাডমিনের হোয়াটসঅ্যাপে যাবে।",
+    },
+  ];
+
+  /** Per-token breakdown of today's combined request (2+ entries). */
   const breakdownList =
     batch.length > 1 ? (
       <ul className="mt-4 space-y-2" aria-label="টোকেন অনুযায়ী হিসাব">
