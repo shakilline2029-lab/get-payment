@@ -26,17 +26,17 @@
 /* Futuristic deep-space identity: ink navy, electric cyan, violet, gold. */
 :root {
   color-scheme: dark;
-  --bg: #050816;
-  --bg-2: #0a0f2a;
-  --surface: #0d1330;
-  --surface-2: #131b42;
-  --text: #f2f5ff;
-  --dim: #9aa7d4;
-  --border: #26306b;
-  --accent: #00e0b8;
-  --on-accent: #03241c;
-  --accent-2: #7c5cff;
-  --cyan: #22d3ee;
+  --bg: #04121f;
+  --bg-2: #07263d;
+  --surface: #082a44;
+  --surface-2: #0b3a5c;
+  --text: #f0f9ff;
+  --dim: #9fd3f2;
+  --border: #155e86;
+  --accent: #38bdf8;
+  --on-accent: #04263b;
+  --accent-2: #0ea5e9;
+  --cyan: #7dd3fc;
   --gold: #ffc93c;
   --wa: #22c55e;
   --danger: #fb4d6d;
@@ -50,8 +50,8 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --accent: #00e0b8;
-    --on-accent: #03241c;
+    --accent: #38bdf8;
+    --on-accent: #04263b;
   }
 }
 
@@ -70,10 +70,10 @@ body {
 /* Animated aurora + grid scene behind everything. */
 .bg-scene {
   background:
-    radial-gradient(46rem 24rem at 90% -8rem, rgba(124, 92, 255, 0.38), transparent 62%),
-    radial-gradient(40rem 22rem at -12% 8%, rgba(0, 224, 184, 0.24), transparent 60%),
-    radial-gradient(30rem 18rem at 55% 110%, rgba(34, 211, 238, 0.16), transparent 60%),
-    linear-gradient(180deg, #070b22, var(--bg) 60%);
+    radial-gradient(46rem 24rem at 90% -8rem, rgba(14, 165, 233, 0.38), transparent 62%),
+    radial-gradient(40rem 22rem at -12% 8%, rgba(56, 189, 248, 0.26), transparent 60%),
+    radial-gradient(30rem 18rem at 55% 110%, rgba(125, 211, 252, 0.18), transparent 60%),
+    linear-gradient(180deg, #062a44, var(--bg) 60%);
   position: relative;
 }
 .bg-grid::before {
@@ -91,8 +91,8 @@ body {
 .accent-text { color: var(--accent); }
 
 .panel {
-  background: linear-gradient(160deg, rgba(28, 38, 92, 0.88), rgba(13, 19, 48, 0.94));
-  border: 1px solid rgba(122, 140, 255, 0.32);
+  background: linear-gradient(160deg, rgba(10, 58, 92, 0.9), rgba(6, 36, 58, 0.95));
+  border: 1px solid rgba(125, 211, 252, 0.38);
   border-radius: 24px;
   box-shadow: 0 24px 54px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   backdrop-filter: blur(10px);
@@ -112,7 +112,7 @@ body {
 .field::placeholder { color: #5f6ca3; }
 .field:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(0, 224, 184, 0.22);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.22);
 }
 
 /* Compact registration inputs (mobile only — sm: sizes unchanged). */
@@ -172,8 +172,8 @@ body {
 .math-flip-3 { animation-delay: 0.78s; }
 
 @keyframes amount-glow {
-  0%, 100% { text-shadow: 0 0 22px rgba(0, 224, 184, 0.55), 0 0 60px rgba(0, 224, 184, 0.25); }
-  50% { text-shadow: 0 0 34px rgba(0, 224, 184, 0.9), 0 0 90px rgba(34, 211, 238, 0.4); }
+  0%, 100% { text-shadow: 0 0 22px rgba(56, 189, 248, 0.55), 0 0 60px rgba(56, 189, 248, 0.25); }
+  50% { text-shadow: 0 0 34px rgba(56, 189, 248, 0.9), 0 0 90px rgba(34, 211, 238, 0.4); }
 }
 .amount-glow { animation: amount-glow 2.2s ease-in-out infinite; }
 
@@ -182,12 +182,12 @@ body {
   position: relative;
   overflow: hidden;
   border-radius: 26px;
-  border: 1px solid rgba(0, 224, 184, 0.45);
+  border: 1px solid rgba(56, 189, 248, 0.45);
   background:
     radial-gradient(24rem 12rem at 110% -20%, rgba(124, 92, 255, 0.5), transparent 60%),
-    radial-gradient(20rem 12rem at -10% 115%, rgba(0, 224, 184, 0.34), transparent 60%),
+    radial-gradient(20rem 12rem at -10% 115%, rgba(56, 189, 248, 0.34), transparent 60%),
     linear-gradient(150deg, #141d52, #0a1030 65%);
-  box-shadow: 0 30px 70px rgba(0, 0, 0, 0.55), 0 0 42px rgba(0, 224, 184, 0.16);
+  box-shadow: 0 30px 70px rgba(0, 0, 0, 0.55), 0 0 42px rgba(56, 189, 248, 0.16);
 }
 .holo-card::after {
   content: "";
@@ -250,14 +250,14 @@ body {
 
 /* Compact screenshot drop zone — small on purpose. */
 .upload-zone {
-  border: 2px dashed rgba(0, 224, 184, 0.5);
-  background: linear-gradient(120deg, rgba(0, 224, 184, 0.1), rgba(124, 92, 255, 0.12));
+  border: 2px dashed rgba(56, 189, 248, 0.5);
+  background: linear-gradient(120deg, rgba(56, 189, 248, 0.1), rgba(124, 92, 255, 0.12));
   border-radius: 18px;
   transition: border-color 0.15s ease, transform 0.15s ease, background 0.15s ease;
 }
 .upload-zone:hover, .upload-zone.drag-over {
   border-color: var(--accent);
-  background: linear-gradient(120deg, rgba(0, 224, 184, 0.18), rgba(124, 92, 255, 0.18));
+  background: linear-gradient(120deg, rgba(56, 189, 248, 0.18), rgba(124, 92, 255, 0.18));
 }
 .upload-zone:active { transform: scale(0.99); }
 
@@ -273,15 +273,15 @@ body {
   transition: border-color 0.18s ease, box-shadow 0.18s ease,
     transform 0.15s ease, background 0.18s ease;
 }
-.token-chip:hover { border-color: rgba(0, 224, 184, 0.55); }
+.token-chip:hover { border-color: rgba(56, 189, 248, 0.55); }
 .token-chip:active { transform: scale(0.98); }
 .token-chip-selected {
   border-color: var(--accent);
   background:
     radial-gradient(10rem 5rem at 110% -30%, rgba(124, 92, 255, 0.45), transparent 60%),
-    linear-gradient(150deg, rgba(0, 224, 184, 0.22), rgba(13, 19, 48, 0.92));
-  box-shadow: 0 10px 28px rgba(0, 224, 184, 0.28),
-    0 0 0 1px rgba(0, 224, 184, 0.35),
+    linear-gradient(150deg, rgba(56, 189, 248, 0.22), rgba(13, 19, 48, 0.92));
+  box-shadow: 0 10px 28px rgba(56, 189, 248, 0.28),
+    0 0 0 1px rgba(56, 189, 248, 0.35),
     inset 0 1px 0 rgba(255, 255, 255, 0.12);
   animation: token-chip-in 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
 }
@@ -296,10 +296,10 @@ body {
   border: 2.5px solid var(--accent);
   box-shadow:
     0 0 0 9999px rgba(3, 6, 20, 0.74),
-    0 0 0 4px rgba(0, 224, 184, 0.25),
-    0 0 34px rgba(0, 224, 184, 0.85),
+    0 0 0 4px rgba(56, 189, 248, 0.25),
+    0 0 34px rgba(56, 189, 248, 0.85),
     0 0 90px rgba(34, 211, 238, 0.45),
-    inset 0 0 24px rgba(0, 224, 184, 0.18);
+    inset 0 0 24px rgba(56, 189, 248, 0.18);
   animation: guide-ring-pulse 1.5s ease-in-out infinite;
   transition: top 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.1),
     left 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.1),
@@ -311,10 +311,10 @@ body {
     border-color: var(--accent);
     box-shadow:
       0 0 0 9999px rgba(3, 6, 20, 0.74),
-      0 0 0 3px rgba(0, 224, 184, 0.3),
-      0 0 26px rgba(0, 224, 184, 0.7),
+      0 0 0 3px rgba(56, 189, 248, 0.3),
+      0 0 26px rgba(56, 189, 248, 0.7),
       0 0 70px rgba(34, 211, 238, 0.35),
-      inset 0 0 18px rgba(0, 224, 184, 0.14);
+      inset 0 0 18px rgba(56, 189, 248, 0.14);
   }
   50% {
     border-color: var(--gold);
@@ -322,7 +322,7 @@ body {
       0 0 0 9999px rgba(3, 6, 20, 0.74),
       0 0 0 7px rgba(255, 201, 60, 0.22),
       0 0 44px rgba(255, 201, 60, 0.85),
-      0 0 110px rgba(0, 224, 184, 0.5),
+      0 0 110px rgba(56, 189, 248, 0.5),
       inset 0 0 28px rgba(255, 201, 60, 0.16);
   }
 }
@@ -333,8 +333,8 @@ body {
   animation: guide-mic-pulse 1.6s ease-in-out infinite;
 }
 @keyframes guide-mic-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(0, 224, 184, 0.5); }
-  50% { box-shadow: 0 0 0 10px rgba(0, 224, 184, 0); }
+  0%, 100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.5); }
+  50% { box-shadow: 0 0 0 10px rgba(56, 189, 248, 0); }
 }
 
 /* Wrong admin PIN: the lock card shakes. */
@@ -402,15 +402,15 @@ p, h1, h2, h3, li, dd, dt, button, a, span { overflow-wrap: break-word; }
 .guide-ring-soft {
   border: 2.5px solid var(--accent);
   box-shadow:
-    0 0 0 4px rgba(0, 224, 184, 0.18),
-    0 0 26px rgba(0, 224, 184, 0.65),
+    0 0 0 4px rgba(56, 189, 248, 0.18),
+    0 0 26px rgba(56, 189, 248, 0.65),
     0 0 70px rgba(34, 211, 238, 0.35),
-    inset 0 0 18px rgba(0, 224, 184, 0.12);
-  animation: guide-ring-soft-pulse 2.4s ease-in-out infinite;
-  transition: top 0.45s cubic-bezier(0.22, 0.9, 0.28, 1),
-    left 0.45s cubic-bezier(0.22, 0.9, 0.28, 1),
-    width 0.45s cubic-bezier(0.22, 0.9, 0.28, 1),
-    height 0.45s cubic-bezier(0.22, 0.9, 0.28, 1);
+    inset 0 0 18px rgba(56, 189, 248, 0.12);
+  animation: guide-ring-soft-pulse 1.1s ease-in-out infinite;
+  transition: top 0.16s ease-out,
+    left 0.16s ease-out,
+    width 0.16s ease-out,
+    height 0.16s ease-out;
   will-change: top, left, width, height;
 }
 @keyframes guide-ring-soft-pulse {
@@ -420,7 +420,7 @@ p, h1, h2, h3, li, dd, dt, button, a, span { overflow-wrap: break-word; }
     box-shadow:
       0 0 0 6px rgba(255, 201, 60, 0.16),
       0 0 38px rgba(255, 201, 60, 0.75),
-      0 0 90px rgba(0, 224, 184, 0.4),
+      0 0 90px rgba(56, 189, 248, 0.4),
       inset 0 0 22px rgba(255, 201, 60, 0.12);
   }
 }
