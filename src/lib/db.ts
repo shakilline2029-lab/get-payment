@@ -65,6 +65,7 @@ import {
   isBdMobile,
   isSubmissionOpen,
   normalizeNumber,
+  pendingSubmissionBlockCode,
   sha256Hex,
   todayInDhaka,
 } from "./util";
@@ -486,6 +487,51 @@ export async function submitRequest(args: {
   return { ok: true, code: "ok", id: ref.id, amountTaka, entryDate: today };
 }
 
+/**
+ * Pre-send safety check for the result card, with stale-batch
+ * pruning. Each batch submission is classified on its own: still
+ * exists, belongs to this account, and pending -> valid; removed
+ * by the admin, already paid, or not owned -> pruned. One stale
+ * entry left in localStorage must not deadlock Send for the valid
+ * entries, and pruned entries must never reach WhatsApp or the
+ * combined total. This runs even when a card entry is unchanged
+ * and its save is skipped as a no-op.
+ * Read-only: creates nothing, updates nothing, and returns ids
+ * only — never payout numbers or screenshots.
+ * `ok: false` means the account itself could not be verified;
+ * otherwise `ok: true` with the valid/pruned split (valid may be
+ * empty, which the caller turns into a submit-again reset).
+ */
+export async function verifySubmissionsForSend(args: {
+  accountId: string;
+  accountToken: string;
+  submissionIds: string[];
+}): Promise<{
+  ok: boolean;
+  code: string;
+  validIds: string[];
+  prunedIds: string[];
+}> {
+  const account = await verifiedAccount(args.accountId, args.accountToken);
+  if (!account) {
+    return { ok: false, code: "account_required", validIds: [], prunedIds: [] };
+  }
+  const db = requireDb();
+  const uniqueIds = [...new Set(args.submissionIds)];
+  const rows = await Promise.all(
+    uniqueIds.map(async (submissionId) => {
+      const snap = await getDoc(doc(db, "submissions", submissionId));
+      const row = snap.exists()
+        ? (snap.data() as Partial<SubmissionDoc>)
+        : null;
+      return { submissionId, block: pendingSubmissionBlockCode(row, account.id) };
+    }),
+  );
+  const validIds = rows.filter((r) => !r.block).map((r) => r.submissionId);
+  const prunedIds = rows.filter((r) => r.block).map((r) => r.submissionId);
+  return { ok: true, code: "ok", validIds, prunedIds };
+}
+
 export async function updateSubmissionDetails(args: {
   accountId: string;
   accountToken: string;
@@ -501,11 +547,12 @@ export async function updateSubmissionDetails(args: {
   if (!isBdMobile(number)) return { ok: false, code: "bad_number" };
   const db = requireDb();
   const snap = await getDoc(doc(db, "submissions", args.submissionId));
-  if (!snap.exists()) return { ok: false, code: "not_found" };
-  const row = snap.data() as Partial<SubmissionDoc>;
-  if (row.accountId !== account.id || row.status !== "pending") {
+  const row = snap.exists() ? (snap.data() as Partial<SubmissionDoc>) : null;
+  if (pendingSubmissionBlockCode(row, account.id)) {
     return { ok: false, code: "not_found" };
   }
+  // pendingSubmissionBlockCode above guarantees the row exists.
+  const existing = row as Partial<SubmissionDoc>;
 
   // A screenshot swapped on the result card goes through the SAME checks
   // as a fresh submit: size limit, and the duplicate-image check — a
@@ -521,7 +568,7 @@ export async function updateSubmissionDetails(args: {
       () => "",
     );
     if (!imageHash) return { ok: false, code: "save_failed" };
-    if (imageHash !== row.imageHash) {
+    if (imageHash !== existing.imageHash) {
       const sameImage = await getDocs(
         query(
           collection(db, "submissions"),
@@ -535,8 +582,8 @@ export async function updateSubmissionDetails(args: {
           payoutNumber: number,
           tokenName: args.tokenName,
           imageHash,
-          coins: Number(row.coins ?? 0),
-          entryDate: String(row.entryDate ?? ""),
+          coins: Number(existing.coins ?? 0),
+          entryDate: String(existing.entryDate ?? ""),
           result: "duplicate",
         });
         return { ok: false, code: "duplicate" };
@@ -553,7 +600,7 @@ export async function updateSubmissionDetails(args: {
   });
   // A renamed token is renamed in the account's token list too; the
   // user's other tokens stay untouched.
-  const oldToken = String(row.tokenName ?? "");
+  const oldToken = String(existing.tokenName ?? "");
   const tokenNames = cleanTokenNames(
     account.tokenNames.map((t) =>
       t.toLowerCase() === oldToken.toLowerCase() ? args.tokenName : t,
