@@ -1874,6 +1874,7 @@ export function App() {
   /** Token whose match-check the user has confirmed by tapping submit. */
   const [tokenChosen, setTokenChosen] = useState<boolean>(false);
   const [coinsSettled, setCoinsSettled] = useState<boolean>(false);
+  const [wizardStep, setWizardStep] = useState<"token" | "coins" | "screenshot">("coins");
   const [coinsText, setCoinsText] = useState("");
   const [image, setImage] = useState<PreparedImage | null>(null);
   /** Replacement screenshot picked on the result card — saved only when
@@ -2218,6 +2219,7 @@ export function App() {
   /** Back to the entry form for the next token, keeping today's total. */
   function submitAnotherToken(openAddForm = false) {
     setTokenChosen(false);
+    setWizardStep(profile.tokenNames.length > 1 ? "token" : "coins");
     setStage("entry");
     setCoinsText("");
     setImage(null);
@@ -2395,6 +2397,15 @@ export function App() {
     });
   }
 
+  // Multi-token users start on the token screen.
+  const wizardInitRef = useRef(false);
+  useEffect(() => {
+    if (wizardInitRef.current || !hasAccount) return;
+    wizardInitRef.current = true;
+    if (profile.tokenNames.length > 1) setWizardStep("token");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasAccount]);
+
   // Coin typing must fully finish before the guide moves on: it
   // advances only once the user stops typing for a moment.
   useEffect(() => {
@@ -2413,12 +2424,12 @@ export function App() {
     if (stage === "entry") {
       // Multi-token: select token first. Single token: straight to coins.
       const base = multiToken ? 1 : 0;
-      if (multiToken && !tokenChosen && coins <= 0 && !image) {
+      if (wizardStep === "token") {
         setGuideTarget("token-selector");
         setGuideLabel("ধাপ ১: টোকেন সিলেক্ট করুন");
         return;
       }
-      if (coins <= 0 || !coinsSettled) {
+      if (wizardStep === "coins") {
         setGuideTarget("coins");
         setGuideLabel(`ধাপ ${bnNum(base + 1)}: কয়েন লিখুন`);
         return;
@@ -2449,7 +2460,7 @@ export function App() {
     }
     setGuideTarget(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stage, coins, image, multiToken, selectedToken, remainingTokens.length, batch.length, hasAccount, editingAccount, guideOn, tokenChosen, coinsSettled]);
+  }, [stage, coins, image, multiToken, selectedToken, remainingTokens.length, batch.length, hasAccount, editingAccount, guideOn, tokenChosen, coinsSettled, wizardStep]);
 
   // Auto-scroll to the current step the moment it changes.
   const guidePrevTargetRef = useRef<string | null>(null);
@@ -3292,8 +3303,8 @@ export function App() {
 
           {/* Token selector — only when the user holds more than one
               token. A single-token user never sees a select option. */}
-          {multiToken && (
-            <div className="mb-4">
+          {multiToken && wizardStep === "token" && (
+            <div className="mb-4 pop-in">
               <p className="flex items-center gap-1.5 text-sm font-bold text-[var(--dim)]">
                 <Layers className="h-4 w-4 text-[var(--accent)]" />
                 কোন টোকেনের কয়েন জমা দিচ্ছেন?
@@ -3319,7 +3330,7 @@ export function App() {
                       role="radio"
                       aria-checked={isSelected}
                       onClick={() => {
-                        setProfile((p) => ({ ...p, selectedToken: token })); setTokenChosen(true);
+                        setProfile((p) => ({ ...p, selectedToken: token })); setTokenChosen(true); setWizardStep("coins");
                         setFormError("");
                       }}
                       className={`token-chip ${isSelected ? "token-chip-selected" : ""}`}
@@ -3362,8 +3373,10 @@ export function App() {
             </div>
           )}
 
-          {!multiToken && addTokenForm && <div className="mb-4">{addTokenForm}</div>}
+          {!multiToken && addTokenForm && wizardStep === "coins" && <div className="mb-4">{addTokenForm}</div>}
 
+          {wizardStep === "coins" && (
+          <div className="pop-in">
           <label
             htmlFor="coins"
             className="flex items-center gap-1.5 text-sm font-bold text-[var(--dim)]"
@@ -3423,6 +3436,23 @@ export function App() {
 
           <button
             type="button"
+            disabled={coins <= 0}
+            onClick={() => setWizardStep("screenshot")}
+            className="mt-2 flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--accent)] px-5 py-3.5 text-lg font-bold text-[var(--on-accent)] shadow-[0_14px_34px_rgba(56,189,248,0.35)] transition active:scale-[0.99] disabled:opacity-40"
+          >
+            জমা দিন ›
+          </button>
+          </div>
+          )}
+
+          {wizardStep === "screenshot" && (
+          <div className="pop-in">
+          <p className="num mb-3 text-center font-bold">
+            {fmtCoins(coins)} কয়েন = <span className="accent-text">৳{fmtTaka(liveAmount)}</span>
+            <button type="button" onClick={() => setWizardStep("coins")} className="ml-2 text-xs font-bold text-[var(--accent)] underline-offset-2 hover:underline">বদলান</button>
+          </p>
+          <button
+            type="button"
             id="screenshot"
             onClick={() => fileInputRef.current?.click()}
             onDragOver={(e) => {
@@ -3480,6 +3510,8 @@ export function App() {
               {multiToken ? `${selectedToken}-এর কয়েন জমা দিন` : "জমা দিন"}
             </span>
           </button>
+          </div>
+          )}
           <p className="mt-3 flex items-center justify-between gap-3">
             {!multiToken && !addingToken ? (
               <button
