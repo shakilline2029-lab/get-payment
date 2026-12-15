@@ -31,7 +31,7 @@
   --surface: #082a44;
   --surface-2: #0b3a5c;
   --text: #f0f9ff;
-  --dim: #9fd3f2;
+  --dim: #b8e2fa;
   --border: #155e86;
   --accent: #38bdf8;
   --on-accent: #04263b;
@@ -109,7 +109,7 @@ body {
   outline: none;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
-.field::placeholder { color: #5f6ca3; }
+.field::placeholder { color: #8fd0f5; }
 .field:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.22);
@@ -172,8 +172,8 @@ body {
 .math-flip-3 { animation-delay: 0.78s; }
 
 @keyframes amount-glow {
-  0%, 100% { text-shadow: 0 0 22px rgba(56, 189, 248, 0.55), 0 0 60px rgba(56, 189, 248, 0.25); }
-  50% { text-shadow: 0 0 34px rgba(56, 189, 248, 0.9), 0 0 90px rgba(34, 211, 238, 0.4); }
+  0%, 100% { text-shadow: 0 0 10px rgba(56, 189, 248, 0.45); }
+  50% { text-shadow: 0 0 16px rgba(56, 189, 248, 0.65); }
 }
 .amount-glow { animation: amount-glow 2.2s ease-in-out infinite; }
 
