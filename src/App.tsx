@@ -3465,11 +3465,19 @@ export function App() {
                 <span key={step.id} className="flex min-w-0 flex-1 items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() =>
-                      document
-                        .getElementById(step.id)
-                        ?.scrollIntoView({ behavior: "auto", block: "center" })
-                    }
+                    onClick={() => {
+                      if (step.id === "token-selector") setWizardStep("token");
+                      else if (step.id === "coins") setWizardStep("coins");
+                      else if (coins > 0) setWizardStep("screenshot");
+                      else setWizardStep(multiToken && !tokenChosen ? "token" : "coins");
+                      window.setTimeout(
+                        () =>
+                          document
+                            .getElementById(step.id === "submit" ? "screenshot" : step.id)
+                            ?.scrollIntoView({ behavior: "auto", block: "center" }),
+                        60,
+                      );
+                    }}
                     className={`flex w-full min-w-0 items-center justify-center gap-1 truncate rounded-full px-2 py-2 text-sm font-bold transition ${
                       active
                         ? "bg-sky-400 text-white shadow-[0_10px_24px_rgba(56,189,248,0.55)]"
@@ -3733,7 +3741,7 @@ export function App() {
   return (
     <div className="bg-scene bg-grid min-h-screen w-full max-w-full overflow-x-clip">
 
-      <header className="relative mx-auto flex w-full max-w-6xl items-center justify-between gap-2 px-3 pt-3 sm:gap-3 sm:px-6 sm:pt-4">
+      <header className="relative mx-auto flex w-full max-w-5xl items-center justify-between gap-2 px-3 pt-3 sm:gap-3 sm:px-6 sm:pt-4">
         <div className="enter-in py-2 sm:py-3">
           <button
             type="button"
@@ -3764,13 +3772,13 @@ export function App() {
             onClick={toggleGuide}
             aria-label={guideOn ? "গাইডলাইন ভয়েস বন্ধ করুন" : "গাইডলাইন ভয়েস চালু করুন"}
             title={guideOn ? "গাইডলাইন ভয়েস বন্ধ করুন" : "গাইডলাইন ভয়েস চালু করুন"}
-            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition active:scale-95 ${
+            className={`flex h-9 shrink-0 items-center justify-center gap-1 rounded-full border px-2.5 text-xs font-bold transition active:scale-95 ${
               guideOn
                 ? "border-[var(--accent)]/60 bg-[var(--accent)]/15 text-[var(--accent)]"
                 : "border-[var(--border)] bg-black/25 text-[var(--dim)]"
             }`}
           >
-            {guideOn ? <Volume2 className="h-4.5 w-4.5" /> : <VolumeX className="h-4.5 w-4.5" />}
+            {guideOn ? <Volume2 className="h-4.5 w-4.5" /> : <VolumeX className="h-4.5 w-4.5" />} ভয়েস
           </button>
         <p className="enter-in enter-1 num flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border)] bg-black/25 px-2.5 py-1.5 text-xs font-bold sm:gap-2 sm:px-3.5 sm:text-sm">
           <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--wa)]" />
@@ -3779,7 +3787,7 @@ export function App() {
         </span>
       </header>
 
-      <main className="relative mx-auto w-full min-w-0 max-w-6xl px-3 pb-10 sm:px-6 sm:pb-14">
+      <main className="relative mx-auto w-full min-w-0 max-w-5xl px-3 pb-10 sm:px-6 sm:pb-14">
         {!FIREBASE_CONFIGURED && (
           <p className="mt-4 rounded-2xl border border-amber-400/50 bg-amber-500/10 px-4 py-3 text-center font-bold text-amber-200">
             Firebase সেটআপ হয়নি — Vercel-এ VITE_FIREBASE_* এনভায়রনমেন্ট
@@ -3787,7 +3795,7 @@ export function App() {
           </p>
         )}
         {/* Mobile: core flow first. Desktop: split hero + panel design. */}
-        <div className="mt-2 grid min-w-0 items-start gap-5 lg:mt-8 lg:grid-cols-[1.05fr_1fr] lg:gap-12">
+        <div className="mt-2 grid min-w-0 items-start gap-5 lg:mt-8 lg:grid-cols-2 lg:gap-8">
           <div className="hidden lg:block">
             <div className="enter-in enter-1 relative pt-6">
               <div className="relative mb-8 h-28 w-28" aria-hidden="true">
